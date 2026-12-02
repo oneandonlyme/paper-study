@@ -349,4 +349,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    for s in (sys.stdout, sys.stderr):                     # Windows 파이프는 cp1252 등이라 한국어 결과 줄에서 멈췄다(종료 1이 '찾음'과 섞임)
+        s.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.exit(main())

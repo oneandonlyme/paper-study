@@ -112,16 +112,38 @@ def run(argv, **kw):
     return subprocess.run([str(a) for a in argv], capture_output=True, text=True, encoding="utf-8", errors="replace", **kw)
 
 
+def link_stop(p):
+    return Stop("LINK", f"링크(바로 가기 폴더·정션)이거나 확인할 수 없어 쓰지 않습니다: {p} . 진짜 폴더·파일로 바꾸거나 다른 곳으로 옮기고 다시 실행하세요.")
+
+
 def refuse_links(*places):
     """쓰거나 실행할 자리가 링크·정션이면 다른 곳에 쓰거나 다른 것을 실행하게 되므로 멈춘다."""
     for p in places:
         if paper_os.is_link(p):
-            raise Stop("LINK", f"링크(바로 가기 폴더·정션)이거나 확인할 수 없어 쓰지 않습니다: {p} . 진짜 폴더·파일로 바꾸거나 다른 곳으로 옮기고 다시 실행하세요.")
+            raise link_stop(p)
+
+
+def venv_link(venv):
+    """venv 안의 링크(정션 포함) 하나. 없으면 None. macOS·Linux venv가 만드는 정상 링크(bin 바로 아래에서 bin/python과 같은 파일을 가리키는
+    python3·python3.14·𝜋thon 등, Linux의 lib64 -> lib)는 뺀다. 훑지 못하면 Stop."""
+    def fail(e):
+        raise Stop("LINK", f".venv 안을 확인할 수 없어 쓰지 않습니다({type(e).__name__}). .venv 폴더를 지우고 다시 실행하세요(자료는 library에 따로 있어 그대로입니다).")
+    for top, dirs, files in os.walk(venv, onerror=fail):
+        for name in dirs + files:
+            p = os.path.join(top, name)
+            normal = not WINDOWS and ((top == os.path.join(venv, "bin") and os.path.realpath(p) == os.path.realpath(os.path.join(venv, "bin", "python")))
+                                      or (top == str(venv) and name == "lib64" and os.path.islink(p) and os.readlink(p) == "lib"))
+            if paper_os.is_link(p) and not normal:
+                return p
+    return None
 
 
 def make_venv():
     py = venv_python()
-    refuse_links(ROOT / ".venv", py.parent, ROOT / ".venv" / "Lib", ROOT / ".venv" / "lib", ROOT / ".venv" / "pyvenv.cfg", *([py] if WINDOWS else []))
+    refuse_links(ROOT / ".venv")
+    link = venv_link(ROOT / ".venv") if (ROOT / ".venv").exists() else None    # 기존 venv를 실행하거나 pip에 넘기기 전에 안 전부(site-packages·패키지 폴더·Scripts …)
+    if link:
+        raise link_stop(link)
     if py.exists():
         r = run([py, *ISOLATED, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"])
         if r.returncode == 0 and r.stdout.strip() == f"{PYTHON[0]}.{PYTHON[1]}":

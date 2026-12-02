@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import types
@@ -332,6 +333,109 @@ class LinkTests(Base):
             self.assertFalse(run.called)
 
 
+    def venv(self, windows):
+        """실제 폴더로 된 기존 .venv(Python 판 확인은 3.14로 답한다)."""
+        root = self.dir / f"설치{len(list(self.dir.iterdir()))}"
+        lib = root / ".venv" / ("Lib" if windows else "lib/python3.14") / "site-packages"
+        (lib / "flask").mkdir(parents=True)
+        (root / ".venv" / "pyvenv.cfg").write_text(f"home = {os.path.dirname(sys.executable)}\n", encoding="utf-8")
+        py = root / ".venv" / ("Scripts/python.exe" if windows else "bin/python")
+        py.parent.mkdir(parents=True)
+        if windows:
+            py.write_bytes(b"MZ")
+        else:
+            py.symlink_to(sys.executable)                                   # macOS venv(Python 3.14)의 정상 링크들
+            for alias in ("python3", "python3.14", "𝜋thon"):
+                (py.parent / alias).symlink_to("python")
+        return root, lib
+
+    def test_links_inside_an_existing_venv(self):
+        """검토자 재현(site-packages만 다른 폴더를 가리킴)과 그 안의 패키지 폴더 하나만 링크인 경우: Python·pip를 부르기 전에 멈춘다."""
+        ok = types.SimpleNamespace(returncode=0, stdout="3.14\n", stderr="")
+        for windows in (True, False):
+            for where in ("site-packages", "package", "Scripts", "Include", "file"):
+                root, lib = self.venv(windows)
+                target = {"site-packages": lib, "package": lib / "flask", "Scripts": root / ".venv" / ("Scripts" if windows else "bin"),
+                          "Include": root / ".venv" / "Include", "file": lib / "evil.pth"}[where]
+                if target.exists():
+                    shutil.move(str(target), str(self.dir / f"치움{len(list(self.dir.iterdir()))}"))
+                target.symlink_to(self.out / "registry.json" if where == "file" else self.out, target_is_directory=where != "file")
+                with self.subTest(windows=windows, where=where), mock.patch.object(self.install, "ROOT", root), mock.patch.object(self.install, "WINDOWS", windows), \
+                        mock.patch.object(self.install, "run", return_value=ok) as run:
+                    self.stopped(self.install.make_venv)
+                    self.assertFalse(run.called)
+            root, lib = self.venv(windows)
+            with mock.patch.object(self.install, "ROOT", root), mock.patch.object(self.install, "WINDOWS", windows), mock.patch.object(self.install, "run", return_value=ok) as run, \
+                    mock.patch("builtins.print"):
+                self.install.make_venv()                                     # 링크 없는 venv(macOS의 bin/python 링크는 정상)
+            self.assertTrue(run.called, windows)
+        root, _ = self.venv(True)
+        (root / ".venv" / "Scripts" / "python3.14").symlink_to(sys.executable)   # Windows에는 정상 링크가 없다
+        with mock.patch.object(self.install, "ROOT", root), mock.patch.object(self.install, "WINDOWS", True), mock.patch.object(self.install, "run") as run:
+            self.stopped(self.install.make_venv)
+        self.assertFalse(run.called)
+        root, _ = self.venv(False)
+        (root / ".venv" / "bin" / "python9").symlink_to(self.out / "registry.json")         # bin 바로 아래라도 bin/python과 다른 파일이면 정상이 아니다
+        with mock.patch.object(self.install, "ROOT", root), mock.patch.object(self.install, "WINDOWS", False), mock.patch.object(self.install, "run") as run:
+            self.stopped(self.install.make_venv)
+        self.assertFalse(run.called)
+        for target, ok in (("lib", True), ("elsewhere", False)):                  # Linux venv의 lib64 -> lib만 정상
+            root, _ = self.venv(False)
+            (root / ".venv" / "lib64").symlink_to(target if ok else self.out, target_is_directory=True)
+            with self.subTest(lib64=target), mock.patch.object(self.install, "ROOT", root), mock.patch.object(self.install, "WINDOWS", False), \
+                    mock.patch.object(self.install, "run", return_value=types.SimpleNamespace(returncode=0, stdout="3.14\n", stderr="")) as run, mock.patch("builtins.print"):
+                if ok:
+                    self.install.make_venv()
+                else:
+                    self.stopped(self.install.make_venv)
+            self.assertEqual(run.called, ok)
+
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "권한으로 막을 수 있는 POSIX 사용자")
+    def test_folder_that_cannot_be_read_is_refused(self):
+        root, lib = self.venv(False)
+        (lib / "flask").chmod(0)
+        self.addCleanup((lib / "flask").chmod, 0o755)
+        with mock.patch.object(self.install, "ROOT", root), mock.patch.object(self.install, "run") as run:
+            self.stopped(self.install.make_venv)
+        self.assertFalse(run.called)
+
+    def test_unreadable_venv_is_refused(self):
+        root, _ = self.venv(False)
+
+        def walk(top, onerror=None, **k):
+            onerror(PermissionError(13, "막힘"))
+            return iter(())
+        with mock.patch.object(self.install, "ROOT", root), mock.patch.object(self.install.os, "walk", walk), mock.patch.object(self.install, "run") as run:
+            self.stopped(self.install.make_venv)
+        self.assertFalse(run.called)
+
+    @unittest.skipIf(os.name == "nt", "셸 스크립트")
+    def test_run_scripts_check_the_whole_venv(self):
+        import subprocess
+        for name in ("run.sh", "paper-run"):
+            root, lib = self.venv(False)
+            shutil.copy(paths.REPO / name, root / name)
+            (root / "paper-workspace").mkdir()
+            go = lambda: subprocess.run([str(root / name), "--help"], capture_output=True, text=True, encoding="utf-8", timeout=60)   # noqa: E731
+            r = go()
+            self.assertNotIn("링크", r.stderr, name)                          # bin/python 링크뿐인 정상 venv는 실행한다(Python이 돌아 그 다음에서 실패)
+            self.assertRegex(r.stderr, r"No module named|can't open file", name)
+            (root / ".venv" / "lib64").symlink_to("lib", target_is_directory=True)  # Linux venv의 정상 링크
+            self.assertNotIn("링크", go().stderr, name)
+            (root / ".venv" / "lib64").unlink()
+            (root / ".venv" / "bin" / "python-x").mkdir()                     # bin/python* 아래 폴더 안의 링크는 정상이 아니다
+            (root / ".venv" / "bin" / "python-x" / "l").symlink_to(self.out)
+            self.assertIn(".venv 안에 링크", go().stderr, name)
+            shutil.rmtree(root / ".venv" / "bin" / "python-x")
+            (root / ".venv" / "bin" / "python9").symlink_to(self.out / "registry.json")   # bin 바로 아래라도 다른 파일을 가리키면 정상이 아니다
+            self.assertIn(".venv 안에 링크", go().stderr, name)
+            (root / ".venv" / "bin" / "python9").unlink()
+            (lib / "flask").rename(root / "치움")
+            (lib / "flask").symlink_to(self.out, target_is_directory=True)
+            r = go()
+            self.assertEqual(r.returncode, 2, name)
+            self.assertIn(".venv 안에 링크", r.stderr)
+
     @unittest.skipIf(os.name == "nt", "셸 스크립트")
     def test_run_scripts_do_not_use_a_linked_venv(self):
         import shutil
@@ -452,6 +556,18 @@ class NoticeTests(unittest.TestCase):
             self.assertIn("다른 계정", t, name)
 
 
+class FingerprintTests(unittest.TestCase):
+    def test_certutil_is_called_by_absolute_path(self):
+        cmd = '"%SystemRoot%\\System32\\certutil.exe" -hashfile "'
+        for name in ("README.md", "설치안내.html", "install-guide.html"):
+            t = (paths.REPO / name).read_text("utf-8").replace("&quot;", '"')
+            self.assertIn(cmd, t, name)
+            self.assertIsNone(re.search(r"(?<![\\\w.])certutil(?:\.exe)? -hashfile", t.replace(cmd, "")), name)   # 이름만으로 부르는 곳이 없다
+        t = (paths.REPO / "설치안내.html").read_text("utf-8")
+        self.assertIn("명령 프롬프트", t)
+        self.assertNotIn("주소 칸을 눌러 <code>cmd</code>", t)
+
+
 class BatchFileTests(unittest.TestCase):
     NAMES = ("install.bat", "start.bat", "paper-run.bat")
 
@@ -480,6 +596,9 @@ class BatchFileTests(unittest.TestCase):
                 else:
                     self.assertIn(first.lower(), builtin, f"{name}: {line}")
             self.assertNotIn("&&", "\n".join(self.lines(name)), name)
+            if name != "install.bat":                                       # 켜기 전에 .venv 안 전부(정션·링크)를 본다
+                text = self.lines(name)
+                self.assertLess(text.index('dir /a:l /s /b "%~dp0.venv\\*" >nul 2>nul'), next(i for i, l in enumerate(text) if l.startswith('"%~dp0.venv')))
             self.assertNotRegex("\n".join(self.lines(name)), r"(?m)\(\s*$", name)                   # 괄호 블록 없음
             text = self.lines(name)
             self.assertLess(text.index("setlocal"), text.index('set "NoDefaultCurrentDirectoryInExePath=1"'))

@@ -101,6 +101,7 @@ class MoveTests(RecordBase):
                 self.file.unlink()
                 (self.dir / next(iter(kept))).unlink()
 
+    @unittest.skipIf(os.name == "nt", "Windows에는 POSIX 권한 비트가 없어 폴더·파일을 읽기·쓰기 못 하게 만들 수 없다")
     def test_unreadable_file_is_moved(self):
         self.file.write_bytes(b"[1, 2]")
         self.file.chmod(0)
@@ -272,6 +273,7 @@ class TempNameTests(RecordBase):
 class BlockedTests(RecordBase):
     """J3: 보관하지 못하면 실행기를 시작하지 않고 기록 파일을 쓰지 않는다."""
 
+    @unittest.skipIf(os.name == "nt", "Windows에는 POSIX 권한 비트가 없어 폴더·파일을 읽기·쓰기 못 하게 만들 수 없다")
     def test_folder_without_write_permission(self):
         for data in (b"{broken", b'["x"]'):
             for with_lock in (True, False):
@@ -321,7 +323,7 @@ class BlockedTests(RecordBase):
         target = self.env.root / "elsewhere.json"
         target.write_text(json.dumps([old_job(1)]), "utf-8")
         for name, make in {"link": lambda: self.file.symlink_to(target), "broken-link-target": lambda: (target.write_bytes(b"{"), self.file.symlink_to(target)),
-                           "dangling": lambda: self.file.symlink_to(self.env.root / "nowhere"), "folder": self.file.mkdir, "fifo": lambda: os.mkfifo(self.file)}.items():
+                           "dangling": lambda: self.file.symlink_to(self.env.root / "nowhere"), "folder": self.file.mkdir, **({"fifo": lambda: os.mkfifo(self.file)} if hasattr(os, "mkfifo") else {})}.items():
             with self.subTest(name):
                 make()
                 data = target.read_bytes()
@@ -332,6 +334,7 @@ class BlockedTests(RecordBase):
                 self.assertEqual((target.read_bytes(), (self.env.root / "nowhere").exists()), (data, False))
                 self.file.rmdir() if name == "folder" else self.file.unlink()
 
+    @unittest.skipIf(os.name == "nt", "Windows에는 POSIX 권한 비트가 없어 폴더·파일을 읽기·쓰기 못 하게 만들 수 없다")
     def test_server_still_shows_and_tells_why(self):
         self.file.write_text(json.dumps([old_job(1), "text"]), "utf-8")
         self.dir.chmod(0o500)
@@ -422,11 +425,13 @@ class NoticeTests(RecordBase):
         d = self.get()
         self.assertEqual([j["id"] for j in d["jobs"]], [old_job(1)["id"]])
         self.assertIn("2건", d["record"]["problem"])
-        self.file.chmod(0)
-        self.assertIn("Permission denied", self.get()["record"]["problem"])
-        self.file.chmod(0o600)
+        if os.name != "nt":                                                    # Windows에는 읽기를 막는 권한 비트가 없다
+            self.file.chmod(0)
+            self.assertIn("Permission denied", self.get()["record"]["problem"])
+            self.file.chmod(0o600)
         holder.shutdown()
 
+    @unittest.skipIf(os.name == "nt", "Windows에는 POSIX 권한 비트가 없어 폴더·파일을 읽기·쓰기 못 하게 만들 수 없다")
     def test_folder_that_cannot_be_listed_is_not_reported_as_fine(self):
         self.dir.chmod(0o300)
         try:

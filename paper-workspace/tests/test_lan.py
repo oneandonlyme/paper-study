@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import socket
-import stat
 import sys
 import threading
 import unicodedata
@@ -144,7 +143,7 @@ class PasswordTests(unittest.TestCase):
         self.assertEqual({k: rec[k] for k in ("alg", "n", "r", "p", "dklen")},
                          {"alg": "scrypt", "n": 2 ** 17, "r": 8, "p": 1, "dklen": 32})
         self.assertEqual(len(bytes.fromhex(rec["salt"])), 16)
-        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+        helpers.assert_mode(self, self.path, 0o600)
         self.assertTrue(store.verify(PW))
         self.assertFalse(store.verify(PW + "x"))
         first = rec["salt"], rec["hash"]
@@ -189,7 +188,7 @@ class PasswordTests(unittest.TestCase):
         self.assertNotIn(PW, out.getvalue())
         path = settings.data_dir / "lan" / "password.json"
         self.assertTrue(lanmod.PasswordStore(path).verify(PW))
-        self.assertEqual(stat.S_IMODE(os.stat(path.parent).st_mode), 0o700)
+        helpers.assert_mode(self, path.parent, 0o700)
         before = path.read_bytes()
         answers = iter(["another pass 1", "another pass 2"])          # 두 입력이 다르면 저장하지 않음
         with mock.patch("sys.stderr", new=io.StringIO()):
@@ -546,7 +545,7 @@ class GuardTests(unittest.TestCase):
                                ("192.168.50.50", "GET", "/api/pdf", 401, "login_required"),
                                ("192.168.50.10", "GET", "/api/papers", 403, "denied_host")])
         self.assertRegex(lines[0]["t"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$")
-        self.assertEqual(stat.S_IMODE(os.stat(self.gate.log.path).st_mode), 0o600)
+        helpers.assert_mode(self, self.gate.log.path, 0o600)
 
     def test_access_log_size_is_capped(self):
         log = lanmod.AccessLog(self.env.root / "cap.log", max_bytes=600)
@@ -737,7 +736,8 @@ class BindFailureTests(unittest.TestCase):
             text = self.serve_fails(port, None)
         self.assertIn(f"Port {port} is in use", text)                # werkzeug 메시지는 전과 같음
         self.assertIn(f"포트 {port}을(를) 열 수 없습니다(127.0.0.1)", text)
-        self.assertIn("Address already in use", text)
+        if os.name != "nt":                                            # Windows 소켓 오류 글은 다르고 지역화된다
+            self.assertIn("Address already in use", text)
 
     @unittest.skipIf(os.name == "nt", "LAN은 macOS 전용이고 Windows 소켓 오류 글은 지역화된다")
     def test_lan_address_unavailable(self):

@@ -34,7 +34,8 @@
 
 - 설치는 이 폴더의 `.venv`(부품)와 자료 폴더 `library/`만 만든다. 관리자 권한을 쓰지 않고 시스템·셸·레지스트리 설정을 바꾸지 않는다. **여러 번 실행해도 자료와 설정을 지우거나 덮어쓰지 않는다.**
 - Windows의 `install.bat`은 정해진 절대 위치의 Python 3.14만 쓴다(python.org 설치 파일의 기본 위치 `%LocalAppData%\Programs\Python\Python314`·`%ProgramFiles%\Python314`, Python install manager의 `%LocalAppData%\Python`). 현재 폴더와 PATH에서 찾지 않는다. 그래서 다른 위치에 설치한 Python은 쓰지 못한다.
-- `.venv`·`library`와 그 안의 쓰는 폴더·설정 자리에 링크(심볼릭 링크·정션)가 있으면 설치와 실행을 멈춘다.
+- `.venv` 안 어디에든(site-packages와 그 안의 패키지 폴더, `Scripts`, `Lib` …) 링크(심볼릭 링크·정션)가 있으면 설치와 켜기(`start.bat`·`paper-run.bat`·`run.sh`·`paper-run`)를 멈춘다(macOS venv가 만드는 `bin/python` 링크는 정상). `library`와 그 안의 쓰는 폴더·설정 자리도 같다.
+- 받은 zip의 지문(SHA-256)은 Windows 키 → `cmd` → **명령 프롬프트**를 열고 `"%SystemRoot%\System32\certutil.exe" -hashfile "%USERPROFILE%\Downloads\paper-study-20261202-3.zip" SHA256`로 본다(다른 폴더면 따옴표 안의 위치를 바꾼다). certutil을 절대 경로로 부르는 것은 zip이 있는 폴더의 같은 이름 파일이 대신 실행되지 않게 하려는 것이다.
 - 받는 부품은 판과 해시가 고정돼 있다(`requirements.lock.txt`). 해시가 다르면 설치하지 않는다.
 - 자료 폴더를 다른 곳에 두려면 환경변수 `PAPER_STUDY_LIBRARY`에 절대 경로를 넣고 **설치할 때도 켤 때도** 같은 값을 쓴다. 폴더 이름에 공백·한글이 있어도 된다. PDF·기록·결과·웹 상태·노트 사본만 따로 두려면 아래 "자료의 자리"처럼 설정 파일의 위치 칸을 쓴다.
 - Linux에서는 자료 폴더를 로컬 디스크에 둔다(네트워크 디스크 NFS·SMB에서는 파일 잠금을 믿기 어렵다).

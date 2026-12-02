@@ -10,8 +10,17 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 PY="$HERE/.venv/bin/python"
-if [ -L "$HERE/.venv" ] || [ -L "$HERE/.venv/bin" ]; then
-  echo ".venv가 링크라 실행하지 않습니다. 진짜 폴더로 바꾸거나 새 폴더에 다시 설치하세요." >&2
+# .venv 안 어디에든 링크가 있으면 켜는 순간 다른 곳의 코드를 읽으므로 실행하지 않는다. 훑지 못해도 실행하지 않는다.
+# venv가 만드는 정상 링크만 뺀다: bin 바로 아래에서 bin/python과 같은 파일을 가리키는 것(python3·python3.14·𝜋thon), Linux의 lib64 -> lib
+BAD=
+if [ -L "$HERE/.venv" ]; then BAD=1; elif [ -d "$HERE/.venv" ]; then
+  L=$(cd "$HERE/.venv" && find . -type l ! \( -path './bin/*' ! -path './bin/*/*' \) && for f in ./bin/* ./bin/.[!.]*; do
+    if [ -L "$f" ] && ! [ "$f" -ef ./bin/python ]; then echo "$f"; fi; done) || L=fail
+  if [ "$L" = "./lib64" ] && [ "$(readlink "$HERE/.venv/lib64")" = lib ]; then L=; fi
+  [ -z "$L" ] || BAD=1
+fi
+if [ -n "$BAD" ]; then
+  echo ".venv 안에 링크가 있거나 확인할 수 없어 실행하지 않습니다. 새 폴더에 다시 설치하세요." >&2
   exit 2
 fi
 if [ ! -x "$PY" ]; then

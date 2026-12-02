@@ -25,6 +25,7 @@ def alive(pid):
     return bool(st) and not st.startswith("Z")
 
 
+@unittest.skipIf(os.name == "nt", "새 세션으로 그룹을 벗어난 자식(POSIX). Windows의 자식은 Job을 벗어나지 못한다(KILL_ON_JOB_CLOSE)")
 class LateChildTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

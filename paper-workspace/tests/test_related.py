@@ -564,7 +564,7 @@ console.log(JSON.stringify({ tags, links, text: li.textContent, libLinks, sorted
 '''
         runner = tmp.root / "run.mjs"
         runner.write_text(script, encoding="utf-8")
-        p = subprocess.run([node, str(runner), shim.as_uri(), mm.as_uri()], capture_output=True, text=True, timeout=30)
+        p = subprocess.run([node, str(runner), shim.as_uri(), mm.as_uri()], capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(p.returncode, 0, p.stderr)
         out = json.loads(p.stdout)
         self.assertNotIn("IMG", out["tags"])

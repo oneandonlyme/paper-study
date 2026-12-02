@@ -19,6 +19,7 @@ from pdfgen import make_pdf
 from test_jobs import FakePopen, JobTestBase, passed_out
 
 PDF = make_pdf([["x"]])
+M = catalog.CITEKEY_MAX_CHARS                                           # macOS·Linux 100자, Windows 50자(paper_os.NAME_MAX)
 
 
 class CitekeyRuleTests(JobTestBase):
@@ -28,18 +29,19 @@ class CitekeyRuleTests(JobTestBase):
         return "hong2026" + ch * (n - 8)
 
     def test_boundaries_check_and_confirm(self):
-        for n in (80, 81, 90, 100):
+        for n in (M - 20, M - 19, M - 10, M):
             ck = self.key(n)
             with self.subTest(n=n):
                 self.assertTrue(citekeys.check(self.s, ck)["ok"])
                 self.assertEqual(confirmed_citekey(ck), ck)              # 그대로(자르지 않음)
-        long = self.key(101)
+        long = self.key(M + 1)
         c = citekeys.check(self.s, long)
         self.assertFalse(c["ok"])
-        self.assertIn("101자", c["errors"][0])
+        self.assertIn(f"{M + 1}자", c["errors"][0])
         with self.assertRaises(JobError):
             confirmed_citekey(long)
 
+    @unittest.skipIf(M * 3 <= catalog.CITEKEY_MAX_BYTES, "글자 상한(Windows 50자)이 바이트 상한보다 먼저 걸려 바이트 상한에 닿지 않는다")
     def test_byte_limit_for_hangul(self):
         ck = "홍" * 60 + "2025"                                         # 64자, UTF-8 184바이트 → 통과
         self.assertTrue(citekeys.check(self.s, ck)["ok"])
@@ -52,7 +54,7 @@ class CitekeyRuleTests(JobTestBase):
 
     def test_saved_name_equals_confirmed_81_to_100(self):
         m = self.manager(lambda cmd: {}, start_worker=False)
-        for n in (80, 81, 99, 100):
+        for n in (M - 20, M - 19, M - 1, M):
             ck = self.key(n, ch="b") if n % 2 else self.key(n, ch="c")
             with self.subTest(n=n):
                 job = m.submit_upload(make_pdf([[str(n)]]), "x.pdf", citekey=ck)
@@ -94,10 +96,10 @@ class CitekeyRuleTests(JobTestBase):
         s = sanitize_citekey("가" * 150 + ".pdf")
         self.assertTrue(catalog.valid_citekey(s))
         self.assertLessEqual(len(s.encode("utf-8")), catalog.CITEKEY_MAX_BYTES)
-        base = self.key(100)
+        base = self.key(M)
         cand = citekeys._with_suffix(base, "a")
         self.assertTrue(catalog.valid_citekey(cand))
-        self.assertEqual((len(cand), cand[-1]), (100, "a"))
+        self.assertEqual((len(cand), cand[-1]), (M, "a"))
 
     def test_trailing_newline_not_accepted(self):
         self.assertFalse(catalog.valid_citekey("alpha2025x\n"))
@@ -131,6 +133,7 @@ class SuggestRunnerTests(unittest.TestCase):
         self.assertEqual(r.max_active, 1)                                 # 겹쳐 돌지 않았다
         self.assertIsNotNone(old.poll())                                  # 앞선 하위 프로세스는 끝났다
 
+    @unittest.skipIf(os.name == "nt", "Windows는 RSS를 재지 않고 제안 명령이 스스로 건 Job 메모리 제한(paper_os.limit_self)을 커널이 지킨다")
     def test_memory_budget(self):
         r = citekeys.SuggestRunner(mem_mb=80, poll=0.05)
         code = "import time; b = bytearray(400*1024*1024); [b.__setitem__(i, 1) for i in range(0, len(b), 4096)]; time.sleep(20)"
@@ -177,6 +180,7 @@ def fake_procs(entries):
     return dict(entries)
 
 
+@unittest.skipIf(os.name == "nt", "ps·프로세스 그룹 신원(POSIX). Windows는 Job이 자손을 센다(test_windows)")
 class ProcIdentityTests(unittest.TestCase):
     """PID·시작 시각·명령이 모두 맞아야 신호를 보낸다. 불일치는 남은 프로세스로 보고."""
 

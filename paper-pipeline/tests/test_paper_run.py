@@ -335,7 +335,7 @@ class PaperRunTest(unittest.TestCase):
         self.assertIn("status: draft", new)
         self.assertIn("  rounds: 1", new)
         self.assertNotEqual(Path(out["note"]).resolve(), src.resolve())
-        self.assertEqual(st["independence"]["notes_checked_absent"][0].split("/")[-1], "input.md")
+        self.assertEqual(Path(st["independence"]["notes_checked_absent"][0]).name, "input.md")
 
     def test_reread_outside_targets_fails(self):
         self.models.compare_mismatches = lambda r: [MISMATCH]

@@ -4,7 +4,6 @@
 import json
 import os
 import re
-import signal
 import tempfile
 import unittest
 from dataclasses import replace
@@ -260,7 +259,7 @@ class LimitTests(Base):
         b = self.run_op(again=True)
         self.assertNotEqual(b["id"], a["id"])
         (self.env.pipeline / "config" / "prompts").mkdir(parents=True)
-        (self.env.pipeline / "config" / "prompts" / "reading.md").write_text("새 지시문")
+        (self.env.pipeline / "config" / "prompts" / "reading.md").write_text("새 지시문", encoding="utf-8")
         self.assertIn("id", self.run_op())                                                            # 지시문이 바뀌면 같은 입력이 아니다
         self.assertEqual(len(self.model_calls()), 4)
         self.mode("CRASH")
@@ -294,7 +293,7 @@ class LimitTests(Base):
         kids_file = self.env.pipeline / "fake-kids.txt"
         self.assertTrue(wait_for(lambda: kids_file.exists() and len(kids_file.read_text().split()) == 2))
         kids = [int(x) for x in kids_file.read_text().split()]
-        self.addCleanup(lambda: [os.kill(k, signal.SIGKILL) for k in kids if alive(k)])
+        self.addCleanup(lambda: [os.kill(k, helpers.KILL) for k in kids if alive(k)])
         saved = self.runner.store.load(s["id"])
         self.assertEqual((saved["status"], saved["counted"], saved["kind"], self.runner.status()["current"]["kind"]), ("pending", True, "gaps", "gaps"))
         for go in (lambda: self.runner.start([CK]), lambda: readideas.start(self.runner, "gaps", {"citekeys": [CK], "notes": [SHA], "send": []})):
@@ -322,8 +321,8 @@ class LimitTests(Base):
     def test_record_folder_is_private_and_unsaved_reservation_leaves_nothing(self):
         rec = self.run_op()
         for name in ("request.json", "idea.json"):
-            self.assertEqual((self.runner.store.dir(rec["id"]) / name).stat().st_mode & 0o777, 0o600)
-        self.assertEqual((self.runner.store.dir(rec["id"]) / "cli").stat().st_mode & 0o777, 0o700)      # 프롬프트 사본
+            helpers.assert_mode(self, self.runner.store.dir(rec["id"]) / name, 0o600)
+        helpers.assert_mode(self, self.runner.store.dir(rec["id"]) / "cli", 0o700)                        # 프롬프트 사본
         with mock.patch.object(self.runner.store, "save", side_effect=JobError("디스크", 500)):
             with self.assertRaises(JobError):
                 self.run_op(again=True)

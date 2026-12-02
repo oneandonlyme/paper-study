@@ -5,7 +5,6 @@ paper_run은 임시 폴더의 가짜 스크립트(이 컴퓨터의 python)로 �
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import unittest
@@ -89,6 +88,8 @@ def wait_for(cond, timeout=15.0):
 
 
 def alive(pid):
+    if os.name == "nt":
+        return helpers.win_alive(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -221,7 +222,7 @@ class RunnerTests(Base):
         kids_file = self.env.pipeline / "fake-kids.txt"
         self.assertTrue(wait_for(lambda: kids_file.exists() and len(kids_file.read_text().split()) == 2))
         kids = [int(x) for x in kids_file.read_text().split()]
-        self.addCleanup(lambda: [os.kill(k, signal.SIGKILL) for k in kids if alive(k)])
+        self.addCleanup(lambda: [os.kill(k, helpers.KILL) for k in kids if alive(k)])
         saved = self.runner.store.load(s["id"])                                   # 호출 직전 예약이 파일에 있다
         self.assertEqual((saved["status"], saved["counted"], saved["cost_unknown"]), ("pending", True, True))
         self.assertEqual(self.runner.overview()["usage"]["calls"], 1)
@@ -238,7 +239,7 @@ class RunnerTests(Base):
         rec = self.runner.store.load(s["id"])
         self.assertEqual((rec["status"], rec["counted"], rec["cost_unknown"]), ("cancelled", True, True))
         self.assertIn("남은 프로세스 없음", rec["message"])
-        self.assertEqual(sorted(rec["processes"]["tracked"]), sorted(kids))
+        self.assertEqual(sorted(rec["processes"]["tracked"]), helpers.tracked(kids))
         self.assertTrue(wait_for(lambda: not any(alive(k) for k in kids), 5))
         self.assertIsNone(self.runner.hold)
         self.assertFalse((self.runner.store.dir(s["id"]) / "idea.md").exists())
@@ -539,7 +540,7 @@ console.log(JSON.stringify({ tags, chips, heads, text: box.textContent }));
             "const getJSON=null, postJSON=null, fmtTime=(x)=>x, elapsed=()=>'';").replace(
             'import { initFontSize } from "./view.js";', "const initFontSize=null;")   # 글자 크기 단추는 화면에서만
         shim.write_text(src, encoding="utf-8")
-        p = subprocess.run([node, str(runner), shim.as_uri()], capture_output=True, text=True, timeout=30)
+        p = subprocess.run([node, str(runner), shim.as_uri()], capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(p.returncode, 0, p.stderr)
         out = json.loads(p.stdout)
         for bad in ("IMG", "SCRIPT", "B"):

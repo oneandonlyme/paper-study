@@ -19,6 +19,8 @@ if os.name == "nt":
     # 임시 폴더를 허용한다(8.3 짧은 이름·긴 이름 둘 다 등록됨). 허용 밖 거절을 보는 시험은 paper_os._ROOTS를 비우고 따로 본다.
     import paper_os
     paper_os.trust(tempfile.gettempdir())
+    # 제품의 실행기(.bat의 PYTHONUTF8·-X utf8)와 서버(server.main → utf8_stdio)처럼, 시험이 띄우는 하위 Python(가짜 paper_run 등)도 UTF-8로
+    os.environ["PYTHONUTF8"] = "1"
 os.environ["PATH"] = os.pathsep.join(d for d in os.environ.get("PATH", os.defpath).split(os.pathsep)
                                      if not any(os.path.lexists(os.path.join(d, n + x)) for n in ("claude", "codex") for x in ("", ".exe", ".cmd", ".bat", ".com")))
 

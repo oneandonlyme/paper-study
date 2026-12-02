@@ -109,6 +109,7 @@ class StubEnv(unittest.TestCase):
         return m
 
 
+@unittest.skipIf(os.name == "nt", "프로세스 그룹·setsid·SIGTERM(POSIX). Windows의 트리 끝내기(Job)는 조교·아이디어·튜터의 취소·시간 초과 시험이 실제 프로세스로 본다")
 class CancelTreeTests(StubEnv):
     """취소하면 paper_run 하위 프로세스 트리(그룹 안 손자, SIGTERM 무시 손자, setsid로 빠져나간 자식 포함)가 모두 끝나고
     run은 interrupted, 작업은 cancelled로 남으며 다음 작업은 정상 실행된다. 실제 프로세스로 시험한다."""
@@ -173,6 +174,7 @@ class FakeCancelTests(JobTestBase):
         self.assertIn("노트 폴더 내보냄", j["message"])
 
 
+@unittest.skipIf(os.name == "nt", "ps·프로세스 그룹(POSIX). Windows는 Job이 자손을 센다(test_windows)")
 class ProcTreeTests(unittest.TestCase):
     def test_never_targets_self_or_own_group(self):
         me = os.getpid()

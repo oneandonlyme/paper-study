@@ -4,8 +4,10 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -154,6 +156,21 @@ class FailClosedTests(unittest.TestCase):
         data = "%PDF xmp <dc:creator>김진짜</dc:creator>".encode("utf-8") + b"\xff"
         self.assertEqual([k for _, _, k, _ in ps.scan_files([("x.pdf", data)], {"김진짜": "수집 설정"})], ["개인 낱말(수집 설정)"])
 
+
+class OutputTests(unittest.TestCase):
+    def test_result_is_printed_when_stdout_is_not_utf8(self):
+        """Windows의 파이프(CI)는 cp1252라 한국어 결과 줄을 찍다가 멈춰 0건인데도 종료 1이 났다. 0건은 0, 찾으면 1과 가린 결과가 보여야 한다."""
+        with tempfile.TemporaryDirectory() as d:
+            for name, data, code in (("paper-study/README.md", b"ok", 0), ("paper-study/메모.md", f"x {MAIL}".encode(), 1)):
+                z = Path(d) / f"{code}.zip"
+                with zipfile.ZipFile(z, "w") as f:
+                    f.writestr(name, data)
+                r = subprocess.run([sys.executable, "-B", str(paper_paths.REPO / "tools" / "privacy_scan.py"), "zip", str(z), "--no-personal"],
+                                   capture_output=True, env=dict(os.environ, PYTHONIOENCODING="cp1252"), timeout=60)
+                out = r.stdout.decode("utf-8")
+                self.assertEqual(r.returncode, code, r.stderr.decode("utf-8", "replace"))
+                self.assertIn(f"개인 정보 검사: {code}건", out)
+                self.assertNotIn(MAIL, out)
 
 class PersonalTermTests(unittest.TestCase):
     def test_terms_come_from_the_library(self):
