@@ -1,0 +1,28 @@
+# 받는 사람이 만드는 것(자료·가상환경·기록·비밀값)은 넣지 않는다
+/library
+/.venv/
+/support-log.txt
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+Thumbs.db
+.env
+.env.*
+*.pdf
+!/paper-workspace/tests/fixtures/**/*.pdf
+
+# 컴퓨터마다 다른 Claude Code 설정(어느 폴더든)
+**/.claude/settings.local.json
+
+# 자료 폴더 밖에 둔 실행 기록·웹 상태(설정 records_dir·web_dir가 가리킬 수 있는 저장소 안 자리. config/paper_settings.py가 이 이름만 허용한다)
+/paper-pipeline/cache/
+/paper-workspace/data/
+
+# 개발 증거(커밋하지 않는다). 끝에 /를 붙이지 않는다(붙이면 같은 이름의 링크가 제외되지 않는다)
+/dev
+
+# 개인 무인 실행 게이트·훅 등록과 개인 평가 프로젝트(같은 자리에 두고 git에서만 뺀다. 받는 분 컴퓨터에 실리지 않게)
+/paper-pipeline/.claude/
+/paper-pipeline/.codex/
+/academic-research-skills/

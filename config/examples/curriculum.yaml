@@ -1,0 +1,71 @@
+# 주간 논문 학습 커리큘럼 예시(선택 기능, 기본 꺼짐). 값은 모두 지어낸 것이다.
+# 켜기: 이 파일을 <자료 폴더>/config/curriculum.yaml로 복사해 고친 뒤 ./paper-run weekly status 로 확인한다(macOS·Linux만).
+#   ./paper-run weekly prepare   다음 논문을 미리 독해·검증(paper-run read, Codex 필요)
+#   ./paper-run weekly guide     이번 주(월요일 기준) 안내를 새 파일로 만든다
+#   ./paper-run weekly check <안내.md>   저장된 안내 점검
+# 정기 실행이 필요하면 cron·launchd에 직접 등록한다(README "주간 학습"). 자동으로 서비스를 만들지 않는다.
+start_monday: 2027-01-04          # 1주차 월요일(월요일 날짜여야 한다)
+timezone: Asia/Seoul
+prepare_ahead_days: 14            # 준비 대상: 이번 주 월요일부터 오늘+14일 안의 월요일까지
+max_attempts: 3                   # 실패한 실행의 이어 하기 상한(처음 실행 포함)
+# claude_model: opus              # 안내 산문 모델(비우면 settings.yaml의 claude_model)
+
+# 안내를 둘 폴더. 비우면 <노트 폴더>/weekly(설정 notes_dir 아래, 없으면 처음 저장할 때 만든다). 적으려면 이미 있는 폴더의 절대 경로(~ 허용)
+guide_dir: ""
+
+# 6절(내 연구주제와의 연결)의 요소. 목록이면 이름이 곧 표시 이름이고, '이름: 표시 이름'으로 적어도 된다. 비우면 "연구 질문" 하나
+connection_elements:
+  - 연구 질문
+  - 데이터
+
+# 선택: 10절 커리큘럼 칸에 덧붙일 글, 9절 PDF 확보 안내의 "다음 준비" 시점
+# curriculum_label: "내 학습 계획 노트"
+# prepare_slot: "목·토 22:00"
+
+# 선택: Notion 사본(안내의 AI 결과 절을 Notion 주간 학습 행에 올림). 이 블록과 <자료 폴더>/config/.env의 NOTION_TOKEN이 모두 있어야 켜진다
+# notion:
+#   weekly_db: "<주간 학습 데이터베이스 ID>"
+#   papers_db: "<논문 관리 데이터베이스 ID>"
+
+# 선택: 무인 실행 게이트 확인. true면 prepare·guide 전에 paper-pipeline/.claude/settings.json에 bash_gate.py 훅이 등록돼 있는지 본다(없으면 멈춤)
+gate: false
+
+stages:
+  S0: 논문 읽는 법
+  S1: 학습 분석 기초
+
+weeks:
+  - week: 1
+    stage: S0
+    citekey: toy2026reading
+    title: "A Toy Guide to Reading Papers"
+    authors: ["Hong, G."]
+    year: 2026
+    venue: "Toy Workshop"
+    url: "https://example.org/toy-reading"
+    pdf_urls: ["https://example.org/toy-reading.pdf"]   # 공식 공개 경로(./paper-run weekly fetch --week 1 이 robots.txt를 지켜 받는다)
+    access: "저자 공개본"
+    goal: "3단계 읽기를 익힌다"
+    read_scope: "전체"
+    load: "4쪽, 하"
+    concepts: []
+    reason: "첫 주는 짧은 글로 흐름을 익힌다"
+    risk: "실험 논문이 아니라 결과 행이 적을 수 있다"
+    backups: []
+  - week: 2
+    stage: S1
+    citekey: toy2026dropout
+    title: "Predicting Toy Course Dropout from Click Logs"
+    authors: ["Kim, C.", "Lee, D."]
+    year: 2026
+    venue: "Toy Conference on Learning"
+    url: "https://example.org/toy-dropout"
+    pdf_urls: []
+    access: "직접 확보(유료)"
+    goal: "중도 포기 예측의 평가 방식을 정리한다"
+    read_scope: "1~5절"
+    load: "10쪽, 중"
+    concepts: ["정밀도·재현율"]
+    reason: "학습 기록 데이터의 쓰임을 본다"
+    risk: "데이터가 공개되지 않았을 수 있다"
+    backups: []

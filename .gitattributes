@@ -1,0 +1,12 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.pdf binary
+*.png binary
+*.gif binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+*.wasm binary
+*.bcmap binary
+*.pfb binary
+*.icc binary

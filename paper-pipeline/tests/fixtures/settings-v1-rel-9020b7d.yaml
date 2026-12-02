@@ -1,0 +1,14 @@
+# 사용자 설정. install.sh가 이 예시를 <자료 폴더>/config/settings.yaml로 복사한다(있으면 그대로 둔다). 고칠 것은 복사된 쪽이다.
+# 웹 서버는 켤 때 읽으므로 고친 뒤에는 서버를 다시 켠다. 모르는 칸이나 틀린 값이 있으면 멈추고 이유를 알린다.
+
+# 해설·마인드맵·튜터 노트 사본을 둘 폴더. 비우면 <자료 폴더>/notes. Obsidian을 쓰면 Vault 안의 폴더를 절대 경로로 적는다(미리 만들어 둔다).
+notes_dir: ""
+
+# Claude Code(필수). 명령 이름이나 절대 경로, 모델 별칭(opus·sonnet 등)이나 전체 모델 이름.
+claude_command: "claude"
+claude_model: "opus"
+
+# Codex(선택: 독해 노트의 독립 검증, 튜터 표본 검증, Codex 조교). 없으면 그 기능만 안 된다.
+codex_command: "codex"
+codex_model: "gpt-6.1-sol"
+codex_effort: "high"     # 독해·재검증의 강도: low | medium | high | xhigh

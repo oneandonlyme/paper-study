@@ -1,0 +1,46 @@
+# 두 시험 묶음을 Linux·Windows에서 돈다. 모델·비밀값·사용자 자료 없음: 시험은 자료 폴더를 임시 폴더로 바꾸고(config/test_library.py)
+# 러너에는 claude·codex가 없다. 액션은 이동하는 태그 대신 전체 커밋 SHA로 고정한다(판은 주석). 개인 정보 검사는 일반 꼴만(--no-personal, 찾은 글은 가려서 찍는다).
+name: test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0 (공식 저장소 태그, 2026.12.02. 확인)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0 (공식 저장소 태그, 2026.12.02. 확인)
+        with:
+          python-version: "3.14"
+      - name: 설치(Linux, README 순서 그대로)
+        if: runner.os == 'Linux'
+        run: ./install.sh
+      - name: 부품(Windows, 잠금 목록·해시 확인. 러너의 작업 폴더가 사용자 폴더 밖이라 install.bat은 설치 자리를 거절한다)
+        if: runner.os == 'Windows'
+        run: |
+          python -I -m venv .venv
+          .venv/Scripts/python.exe -I -m pip install --no-deps --only-binary=:all: --require-hashes --no-cache-dir --disable-pip-version-check -r requirements.lock.txt
+      - name: Python 위치
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then echo "PY=$PWD/.venv/Scripts/python.exe" >> "$GITHUB_ENV"; else echo "PY=$PWD/.venv/bin/python" >> "$GITHUB_ENV"; fi
+      - name: 시험 paper-pipeline
+        working-directory: paper-pipeline
+        run: '"$PY" -B -m unittest discover -s tests -t tests'
+      - name: 시험 paper-workspace
+        working-directory: paper-workspace
+        run: '"$PY" -B -m unittest discover -s tests'
+      - name: 개인 정보 검사(일반 꼴)
+        run: '"$PY" -B tools/privacy_scan.py --no-personal'

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>연구 아이디어 · 논문 작업공간</title>
+<link rel="stylesheet" href="/static/css/app.css">
+<script type="module" src="/static/js/ideas.js"></script>
+<script type="module" src="/static/js/lanbar.js"></script>
+<script type="module" src="/static/js/more.js"></script>
+</head>
+<body class="page-list page-ideas">
+<header class="topbar">
+  <a class="brand" href="/">논문 작업공간</a>
+  <span class="id-crumb">연구 아이디어</span>
+  <span class="local-badge">127.0.0.1 전용 · 화면은 바깥 주소를 부르지 않음 · 만들 때만 paper_run이 Claude 1회 호출(도구 없음)</span>
+  <span class="spacer"></span>
+  <a class="topbar-link" href="/reading">읽은 논문 비교</a>
+  <button class="more-btn" type="button" id="moreBtn" aria-expanded="false" aria-controls="moreBox" aria-label="더보기" data-more-open>⋯</button>
+  <div class="more-box" id="moreBox" role="group" aria-label="더보기" tabindex="-1" hidden></div>
+  <div class="seg fs-ctl" id="fontSize" data-more role="group" aria-label="본문 글자 크기(아이디어)">
+    <button type="button" data-fs="s" aria-pressed="false" aria-label="글자 작게" title="본문 글자 작게">가</button>
+    <button type="button" data-fs="m" aria-pressed="true" aria-label="글자 보통" title="본문 글자 보통">가</button>
+    <button type="button" data-fs="l" aria-pressed="false" aria-label="글자 크게" title="본문 글자 크게">가</button>
+  </div>
+</header>
+
+<main class="list-main">
+  <div class="top-grid">
+    <section class="panel" aria-labelledby="pickTitle">
+      <h2 id="pickTitle">아이디어 만들기</h2>
+      <p class="small muted id-lead">라이브러리에서 논문 1~<span id="maxPapers">5</span>편을 고르면, 원문 쪽 텍스트와(있으면) 해설·번역·캐시된 연관 논문 서지, 내 연구 맥락을 넣어 새 연구 아이디어를 만듭니다. 고른 순서가 P1, P2 …입니다.</p>
+      <div class="id-chosen" id="chosen" aria-live="polite"><span class="empty">아직 고른 논문이 없습니다.</span></div>
+      <input class="input id-q" id="q" type="search" placeholder="제목·citekey 검색" autocomplete="off" aria-label="논문 검색">
+      <ul class="id-cands" id="cands" aria-label="고를 수 있는 논문(PDF 있음)"><li class="empty">불러오는 중…</li></ul>
+      <div class="id-opts">
+        <label class="small">아이디어 수
+          <select id="count" class="input id-count">
+            <option value="3" selected>3개</option><option value="4">4개</option><option value="5">5개</option>
+          </select>
+        </label>
+        <label class="small id-rq"><input type="checkbox" id="useRq" checked> 내 연구 맥락 넣기</label>
+        <span class="spacer" style="flex:1"></span>
+        <button class="btn primary" type="button" id="go" disabled>아이디어 만들기</button>
+        <button class="btn danger" type="button" id="cancel" hidden>취소</button>
+      </div>
+      <div class="form-msg" id="msg" role="status"></div>
+      <p class="note-cost" id="limitsNote">한 번에 1건, Claude 1회(다시 부르지 않음). 실행 중에도 "취소"로 끝낼 수 있습니다(그때까지의 비용은 듭니다).</p>
+    </section>
+
+    <section class="panel" aria-labelledby="savedTitle">
+      <h2 id="savedTitle">저장한 아이디어 <span class="small muted" id="usage"></span></h2>
+      <ol class="id-saved" id="saved"><li class="empty">아직 기록이 없습니다.</li></ol>
+      <p class="note-cost">기록은 이 컴퓨터의 web/ideas/에 남습니다(날짜·고른 논문·모델·비용·점검). "삭제"는 두 번 눌러야 지웁니다(되돌릴 수 없음).</p>
+    </section>
+  </div>
+
+  <section class="panel id-result" id="result" aria-labelledby="resTitle" hidden>
+    <div class="id-res-head">
+      <h2 id="resTitle">아이디어</h2>
+      <span id="resBadges"></span>
+    </div>
+    <div class="id-meta small" id="resMeta"></div>
+    <div class="id-check" id="resCheck"></div>
+    <div class="id-disclaimer small" id="resDisc">자가 평가는 AI가 공개된 일반 심사 기준(새로움·의의·영향·기술적 타당성·평가의 충실성·실현 가능성)으로 매긴 것이며 실제 심사 결과가 아닙니다. 학회별 공식 심사 양식이 아닙니다.</div>
+    <div class="id-legend small">
+      <span class="ptag ptag-fact"><span class="ptag-k">P1</span>p.3</span> 고른 논문의 원문(누르면 그 쪽) ·
+      <span class="ptag ptag-interp">해석</span> AI의 풀이·평가 ·
+      <span class="ptag ptag-prop">제안</span> 새로 제안하는 아이디어
+    </div>
+    <article class="id-doc" id="resDoc"></article>
+  </section>
+</main>
+</body>
+</html>

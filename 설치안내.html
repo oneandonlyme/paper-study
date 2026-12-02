@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>논문 작업공간 설치안내 (Windows)</title>
+<style>
+  :root { --ink: #1c2430; --sub: #52606f; --line: #d5dce4; --soft: #f4f6f9; --warn: #8a3b00; --warnbg: #fff4e8; --go: #0b5cad; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: var(--ink); font: 17px/1.75 "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; word-break: keep-all; overflow-wrap: anywhere; }
+  main { max-width: 760px; margin: 0 auto; padding: 28px 20px 80px; }
+  h1 { font-size: 30px; line-height: 1.3; margin: 8px 0 4px; }
+  h2 { font-size: 22px; margin: 44px 0 12px; padding-top: 14px; border-top: 2px solid var(--ink); }
+  h3 { font-size: 18px; margin: 26px 0 6px; }
+  p { margin: 8px 0; }
+  .sub { color: var(--sub); }
+  ol, ul { padding-left: 1.5em; }
+  ol.steps { list-style: none; counter-reset: s; padding: 0; }
+  ol.steps > li { counter-increment: s; position: relative; padding: 10px 0 10px 46px; border-bottom: 1px solid var(--line); }
+  ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 12px; width: 30px; height: 30px; border-radius: 50%; background: var(--go); color: #fff; text-align: center; line-height: 30px; font-weight: 700; font-size: 15px; }
+  .box { border: 1px solid var(--line); border-left: 6px solid var(--go); background: var(--soft); padding: 12px 16px; margin: 14px 0; border-radius: 4px; }
+  .warn { border-left-color: var(--warn); background: var(--warnbg); }
+  code, kbd { font-family: Consolas, "D2Coding", monospace; font-size: .92em; background: #eef1f5; padding: 2px 6px; border-radius: 3px; }
+  pre { background: #eef1f5; padding: 12px 14px; border-radius: 4px; overflow-x: auto; margin: 8px 0; }
+  pre code { padding: 0; background: none; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); }
+  .check li { list-style: "☐  "; }
+  nav a { display: inline-block; margin: 2px 14px 2px 0; }
+  a { color: var(--go); }
+  @media print { body { font-size: 12pt; } h2 { break-after: avoid; } ol.steps > li, .box, tr { break-inside: avoid; } nav { display: none; } ol.steps > li::before { border: 1px solid #000; color: #000; background: #fff; } }
+</style>
+</head>
+<body>
+<main>
+<p class="sub">Windows 10·11용 · 처음 설치하는 분을 위한 안내</p>
+<h1>논문 작업공간 설치안내</h1>
+<p>논문 PDF를 올리면 <b>내 컴퓨터에서, 내 Claude 계정으로</b> 한국어 해설·번역·질문 답을 만들어 주는 프로그램입니다.</p>
+
+<div class="box warn">
+  <p><b>먼저 알아 두세요.</b> 이것은 <b>Windows에서 실행해 보지 않은 첫 배포본</b>입니다. 만든 쪽에서는 macOS에서만 설치하고 실행해 봤습니다. 중간에 막힐 수 있고, 막히면 <a href="#stuck">막혔을 때</a>를 보고 기록 파일 하나를 보낸 사람에게 보내 주세요. 실패해도 컴퓨터의 다른 프로그램이나 설정은 바꾸지 않고, 다시 실행해도 내 자료를 지우지 않습니다.</p>
+</div>
+
+<div class="box warn">
+  <p><b>혼자 쓰는 컴퓨터에서만</b> 쓰세요. 이 프로그램에는 로그인이 없어서, 켜 두면 <b>같은 컴퓨터에 로그인한 다른 계정의 프로그램</b>도 내 논문과 노트를 볼 수 있습니다. 다른 사람 계정이 함께 있는 컴퓨터나 공용 컴퓨터(학교·도서관·회사 공용 자리)에서는 쓰지 마세요.</p>
+</div>
+
+<nav aria-label="차례">
+  <a href="#ready">1. 준비물</a><a href="#file">2. 받은 파일 확인</a><a href="#unzip">3. 압축 풀기</a><a href="#python">4. Python</a><a href="#claude">5. Claude Code</a><a href="#install">6. 설치</a><a href="#start">7. 켜기</a><a href="#first">8. 첫 논문</a><a href="#off">9. 끄기·다시 켜기·지우기</a><a href="#stuck">10. 막혔을 때</a><a href="#must">11. 꼭 알 것</a><a href="#more">12. 더 쓰기(선택)</a><a href="#words">낱말 풀이</a>
+</nav>
+
+<h2 id="ready">1. 준비물</h2>
+<ul class="check">
+  <li><b>Claude 유료 계정</b> — Pro, Max, Ultra, Team, Enterprise, Console 가운데 하나. <b>무료 계정으로는 안 됩니다.</b> (Claude Code 공식 문서, 2026.12.01. 확인)<br>확인 방법: <a href="https://claude.ai">claude.ai</a>에 로그인해 내 요금제를 봅니다.</li>
+  <li><b>인터넷</b> — 설치할 때와 AI 기능을 쓸 때 필요합니다.</li>
+  <li><b>컴퓨터</b> — Windows 10(1809 이상)이나 Windows 11, 64비트. 빈 공간 2GB 이상.<br>확인 방법: <kbd>Windows</kbd> 키를 누르고 <code>winver</code>를 입력해 Enter를 누르면 Windows 판이 보입니다.</li>
+  <li><b>Codex</b> — 선택. 없으면 "검증 노트" 같은 몇 기능만 쓰지 못합니다.</li>
+</ul>
+<p>관리자 권한은 필요하지 않게 만들었습니다. 다만 컴퓨터에 Microsoft의 "Visual C++ 재배포 패키지"가 없으면 그것을 설치할 때 관리자 확인이 나올 수 있습니다(<a href="#stuck">막혔을 때</a> 표).</p>
+
+<h2 id="file">2. 받은 파일 확인</h2>
+<p>이 파일에는 전자 서명이 없습니다. 그래서 Windows나 브라우저가 경고를 보일 수 있습니다(정확한 문구는 확인하지 못했습니다). 진행하기 전에 <b>꼭 두 가지를 확인</b>하세요.</p>
+<ol class="steps">
+  <li><b>보낸 사람에게 직접 물어봅니다.</b> 이메일 주소만 믿지 말고 전화나 메신저로 "이 파일 보낸 것 맞나요?" 하고 확인합니다.</li>
+  <li><b>파일 지문(SHA-256)을 비교합니다.</b> zip 파일이 있는 폴더를 열고, 폴더 위쪽 주소 칸을 눌러 <code>cmd</code>를 입력하고 Enter를 누릅니다. 검은 창이 열리면 아래를 입력하고 Enter를 누릅니다(파일 이름은 받은 이름으로 바꿉니다).
+    <pre><code>certutil -hashfile paper-study-날짜.zip SHA256</code></pre>
+    나온 긴 글자가 이메일(또는 전화)로 받은 SHA-256과 <b>모두 같아야</b> 합니다.</li>
+</ol>
+<div class="box warn"><p>하나라도 다르거나 확인할 수 없으면 <b>열지 말고 지운 뒤</b> 보낸 사람에게 알리세요. 백신이나 Windows의 보호 기능을 끄지 마세요.</p></div>
+
+<h2 id="unzip">3. 압축 풀기</h2>
+<ol class="steps">
+  <li>zip 파일을 마우스 오른쪽 단추로 눌러 <b>압축을 모두 풉니다</b>. (zip을 연 채로 안의 파일을 실행하면 안 됩니다.)</li>
+  <li>파일 탐색기의 주소 칸에 <code>%USERPROFILE%</code>를 입력하고 Enter를 누릅니다. 내 사용자 폴더가 열립니다(예: <code>C:\Users\홍길동</code>).</li>
+  <li>풀린 폴더 <code>paper-study</code>를 이 폴더 안으로 옮깁니다. 결과는 <code>C:\Users\홍길동\paper-study</code>처럼 됩니다.</li>
+</ol>
+<p class="sub">OneDrive 폴더 안(동기화되는 바탕 화면·문서 포함)이나 다른 드라이브에는 설치되지 않습니다. 설치 프로그램이 알려 주고 멈춥니다.</p>
+
+<h2 id="python">4. Python 설치</h2>
+<p>이 프로그램을 움직이는 엔진입니다. 이미 Python 3.14가 있으면 건너뜁니다.</p>
+<ol class="steps">
+  <li><a href="https://www.python.org/downloads/windows/">https://www.python.org/downloads/windows/</a> 를 엽니다(공식 사이트).</li>
+  <li><b>Python 3.14</b>로 시작하는 항목에서 <b>Windows installer (64-bit)</b>를 눌러 받습니다.</li>
+  <li>받은 파일을 실행하고 <b>Install Now</b>를 고릅니다. 설치 위치를 바꾸지 마세요(안전을 위해 정해진 위치의 Python만 씁니다).</li>
+  <li>끝나면 창을 닫습니다.</li>
+</ol>
+
+<h2 id="claude">5. Claude Code 설치와 로그인</h2>
+<p>AI를 부르는 공식 프로그램입니다. 이 설치 프로그램이 대신 설치하지 않습니다. 공식 안내: <a href="https://code.claude.com/docs/en/setup">https://code.claude.com/docs/en/setup</a></p>
+<ol class="steps">
+  <li><kbd>Windows</kbd> 키를 누르고 <code>PowerShell</code>을 입력해 <b>Windows PowerShell</b>을 엽니다. (관리자로 열지 않아도 됩니다.)</li>
+  <li>공식 안내에 적힌 아래 명령을 붙여 넣고 Enter를 누릅니다. (2026.12.01. 확인. 달라졌을 수 있으니 공식 안내를 먼저 봅니다.)
+    <pre><code>irm https://claude.ai/install.ps1 | iex</code></pre></li>
+  <li>끝나면 PowerShell 창을 <b>닫고 새로</b> 엽니다.</li>
+  <li><code>claude --version</code>을 입력하고 Enter를 누릅니다. 번호가 나오면 설치된 것입니다.</li>
+  <li><code>claude</code>를 입력하고 Enter를 누릅니다. 안내에 따라 브라우저에서 <b>내 유료 계정으로 로그인</b>합니다.</li>
+  <li>로그인이 끝나면 PowerShell 창을 닫습니다.</li>
+</ol>
+
+<h2 id="install">6. 설치</h2>
+<ol class="steps">
+  <li>3번에서 옮긴 <code>paper-study</code> 폴더를 엽니다.</li>
+  <li><code>install.bat</code>을 <b>두 번 누릅니다</b>. 경고가 나오면 <a href="#file">2번</a>의 확인을 마쳤을 때만 진행합니다.</li>
+  <li>검은 창에 진행이 나옵니다. 부품을 받는 데 몇 분 걸릴 수 있습니다.</li>
+  <li><b>"설치가 끝났습니다"</b>가 나오면 아무 키나 눌러 창을 닫습니다.</li>
+</ol>
+<p><b>"[멈춤]"</b>이 나오면 그 줄에 할 일이 적혀 있습니다. 고친 뒤 <code>install.bat</code>을 다시 두 번 누르면 됩니다. 여러 번 실행해도 내 자료는 그대로입니다.</p>
+
+<h2 id="start">7. 켜기</h2>
+<ol class="steps">
+  <li><code>paper-study</code> 폴더의 <code>start.bat</code>을 두 번 누릅니다.</li>
+  <li>검은 창이 열리고 잠시 뒤 브라우저가 열립니다. 열리지 않으면 브라우저 주소 칸에 <code>http://127.0.0.1:8765/</code>를 입력합니다.</li>
+  <li><b>검은 창은 쓰는 동안 닫지 않습니다.</b> 이 창이 프로그램입니다.</li>
+</ol>
+<p class="sub">이 화면은 이 컴퓨터에서만 열립니다. 다른 기기에서는 열 수 없습니다. 다만 이 컴퓨터의 다른 계정까지 막지는 못하므로 혼자 쓰는 컴퓨터에서만 켜세요.</p>
+
+<h2 id="first">8. 첫 논문</h2>
+<h3>올리고 해설 만들기</h3>
+<ol class="steps">
+  <li>목록 화면의 <b>PDF 올리기</b>에서 <b>PDF 파일 고르기</b>를 눌러 논문을 고릅니다.</li>
+  <li>별명(citekey)을 제안합니다. 그대로 두거나 고칩니다.</li>
+  <li><b>올리고 생성</b>을 누릅니다.</li>
+  <li><b>작업</b> 칸에서 진행을 봅니다. 짧은 논문도 몇 분 걸립니다. <b>취소</b>로 멈출 수 있습니다(그때까지의 사용량은 듭니다).</li>
+  <li>통과하면 논문 목록에서 그 논문을 누릅니다. 왼쪽이 원문 PDF, 오른쪽이 해설입니다.</li>
+</ol>
+<p>문장 끝의 표시: <code>[사실-p.3]</code> = 원문 3쪽에 있는 내용(누르면 그 쪽으로 갑니다), <code>[해석]</code> = AI의 풀이, <code>[배경]</code> = 논문 밖의 일반 지식.</p>
+<h3>번역</h3>
+<p><b>번역</b> 탭 → <b>번역 생성</b>. 긴 논문은 오래 걸리고 사용량도 더 듭니다.</p>
+<h3>조교에게 묻기</h3>
+<p><b>조교</b> 탭에서 질문을 적고 <b>묻기</b>.</p>
+<h3>튜터</h3>
+<p><b>튜터</b> 탭 → <b>지도 만들기</b>. 내가 먼저 설명하면 AI가 한 단계씩 확인해 줍니다.</p>
+
+<h2 id="off">9. 끄기 · 다시 켜기 · 지우기</h2>
+<ul>
+  <li><b>끄기</b>: 검은 창을 닫습니다. 해설·번역이 도는 중이면 먼저 <b>취소</b>하거나 끝난 뒤에 닫습니다(번역 도중에 닫으면 화면에서 이어 할 수 없어 새로 만들어야 합니다).</li>
+  <li><b>다시 켜기</b>: <code>start.bat</code>을 두 번 누릅니다. 자료는 그대로 있습니다.</li>
+  <li><b>지우기</b>: <code>paper-study</code> 폴더를 지우면 됩니다. <b>논문과 노트는 그 안의 <code>library</code> 폴더에 있으니 먼저 따로 보관</b>하세요. Claude Code와 Python은 각각 따로 지웁니다.</li>
+</ul>
+
+<h2 id="stuck">10. 막혔을 때</h2>
+<table>
+  <tr><th>보이는 글</th><th>할 일</th></tr>
+  <tr><td>압축을 먼저 풀어야 합니다</td><td>3번처럼 zip을 모두 푼 뒤, 풀린 폴더 안의 <code>install.bat</code>을 실행합니다.</td></tr>
+  <tr><td>Python 3.14를 찾지 못했습니다</td><td>4번을 하고 <code>install.bat</code>을 다시 실행합니다. 설치했는데도 나오면 설치 위치를 바꾼 것이니 <b>Install Now</b>로 다시 설치합니다.</td></tr>
+  <tr><td>사용자 폴더 안으로 옮긴 뒤 / OneDrive 안에 있습니다 / 경로가 너무 깁니다</td><td>3번처럼 <code>C:\Users\내이름\paper-study</code>로 옮기고 다시 실행합니다.</td></tr>
+  <tr><td>부품을 받지 못했습니다</td><td>인터넷을 확인하고 다시 실행합니다. 회사·학교 망이면 막혀 있을 수 있습니다.</td></tr>
+  <tr><td>링크(바로 가기 폴더·정션)라 쓰지 않습니다</td><td>그 줄에 나온 폴더나 파일이 다른 곳을 가리키는 바로 가기 폴더입니다. 진짜 폴더로 바꾸거나, 새 폴더에 압축을 다시 풀고 설치합니다.</td></tr>
+  <tr><td>PDF 부품을 열지 못했습니다 (Visual C++)</td><td>Microsoft 공식 안내 <a href="https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist">Visual C++ Redistributable</a>에서 x64를 받아 설치하고 다시 실행합니다. 관리자 확인이 나올 수 있습니다.</td></tr>
+  <tr><td><code>cli_missing</code></td><td>5번을 다시 확인합니다. 새 PowerShell 창에서 <code>claude --version</code>이 되는지 보고, <code>start.bat</code>을 껐다 켭니다.</td></tr>
+  <tr><td><code>not_logged_in</code></td><td>PowerShell에서 <code>claude</code>를 실행해 로그인합니다.</td></tr>
+  <tr><td><code>model_unavailable</code></td><td>내 요금제에서 쓸 수 없는 모델입니다. <code>library\config\settings.yaml</code>을 메모장으로 열어 <code>claude_model</code>을 바꿉니다(예: <code>"sonnet"</code>).</td></tr>
+  <tr><td>citekey … Windows에서 쓸 수 없다</td><td>별명이 너무 길거나 쓸 수 없는 이름입니다. 50자 이하의 짧은 별명을 씁니다(명령 창에서는 <code>--citekey 짧은이름</code>).</td></tr>
+  <tr><td><code>usage_limit</code></td><td>사용량 한도입니다. 풀린 뒤 다시 합니다.</td></tr>
+  <tr><td>포트 8765을(를) 열 수 없습니다</td><td>이미 켜 둔 검은 창이 있는지 봅니다. 있으면 그 창을 씁니다.</td></tr>
+</table>
+<div class="box">
+  <p><b>그래도 안 되면</b> <code>paper-study</code> 폴더의 <b><code>support-log.txt</code></b> 파일 하나를 보낸 사람에게 보내 주세요. 어느 단계에서 막혔는지와 화면에 나온 마지막 글을 함께 적어 주면 좋습니다.</p>
+  <p class="sub">이 파일에는 시각, 단계 이름, 정해 둔 오류 코드, Windows·Python·이 프로그램·Claude Code·Codex의 판 번호, 종료 코드, 부품 이름과 판만 들어갑니다. 화면에 나온 오류 원문, 폴더·파일 이름, 주소, 논문 내용, 내가 쓴 글은 적지 않습니다. 메모장으로 열어 먼저 확인할 수 있습니다. (화면을 찍어 보낼 때는 이름이나 주소가 보이는지 먼저 살펴보세요.)</p>
+</div>
+
+<h2 id="must">11. 꼭 알 것</h2>
+<ul>
+  <li>올린 <b>PDF의 글과 내가 쓴 질문·설명이 내 Claude 계정으로 전송</b>됩니다. 밖으로 보내면 안 되는 문서는 올리지 마세요.</li>
+  <li>논문 저작권은 쓰는 사람이 지킵니다.</li>
+  <li>화면의 비용 상한은 <b>절대 상한이 아닙니다</b>. 다음 호출 전에 확인된 비용으로 멈출 뿐이라 마지막 호출의 비용은 막지 못합니다. 구독이면 사용량 한도가 닳습니다.</li>
+  <li>"점검 통과"는 쪽·숫자·형식을 기계가 확인했다는 뜻입니다. <b>내용이 맞다는 뜻이 아닙니다.</b> 중요한 문장은 원문 쪽을 직접 보세요.</li>
+</ul>
+
+<h2 id="more">12. 더 쓰기 (선택)</h2>
+<ul>
+  <li><b>설정</b>: <code>library\config</code> 폴더의 파일을 메모장으로 고칩니다(내 연구 주제 <code>research.md</code>, 조교 <code>assistants.yaml</code>, 모델 <code>settings.yaml</code>). 자세한 것은 <code>README.md</code>.</li>
+  <li><b>Codex</b>: 공식 안내 <a href="https://learn.chatgpt.com/docs/codex/cli">https://learn.chatgpt.com/docs/codex/cli</a> 대로 설치하고 로그인합니다.</li>
+  <li><b>검증 노트</b>(Codex 필요): 논문을 <code>library\papers\별명.pdf</code>로 넣고, 폴더 주소 칸에 <code>cmd</code>를 입력해 연 창에서 <code>paper-run.bat read 별명</code>을 실행합니다. 수십 분 걸릴 수 있습니다. Codex가 정해진 방법이 아닌 명령을 쓰면 결과를 쓰지 않고 "독립성" 오류로 멈춥니다(다시 해 볼 수 있습니다).</li>
+  <li><b>Claude Code 스킬</b>: 같은 창에서 <code>install.bat --with-skills</code>. 내 사용자 폴더의 Claude Code 스킬 폴더에 새 폴더 3개를 만듭니다.</li>
+</ul>
+
+<h2 id="words">낱말 풀이</h2>
+<table>
+  <tr><td><b>Claude Code</b></td><td>Anthropic이 만든 공식 AI 프로그램. 이 프로그램이 AI를 쓸 때 이것을 부릅니다.</td></tr>
+  <tr><td><b>Python</b></td><td>이 프로그램을 움직이는 엔진(프로그래밍 언어).</td></tr>
+  <tr><td><b>PowerShell·명령 창</b></td><td>글자로 명령을 넣는 창.</td></tr>
+  <tr><td><b>citekey</b></td><td>논문 파일의 짧은 별명. 예: <code>hong2025sample</code>(첫 저자 성 + 연도 + 제목 낱말).</td></tr>
+  <tr><td><b>SHA-256</b></td><td>파일의 지문. 파일이 한 글자라도 다르면 지문이 달라집니다.</td></tr>
+  <tr><td><b>127.0.0.1</b></td><td>"이 컴퓨터 자신"을 뜻하는 주소.</td></tr>
+</table>
+
+<p class="sub">Copyright (C) 2026 paper-study 작성자 (paper-study authors). 라이선스: AGPL-3.0-only(<code>LICENSE</code>, <code>COPYRIGHT</code>), 보증 없음. 이 판의 소스는 받은 zip 안에 모두 들어 있습니다. 다른 사람의 부품은 <code>THIRD_PARTY.md</code>. 확인한 공식 문서(2026.12.01.): Claude Code 설치(code.claude.com/docs/en/setup, quickstart), Python Windows(python.org/downloads/windows, docs.python.org/3.14/using/windows.html), Visual C++ 재배포 패키지(learn.microsoft.com), Codex(learn.chatgpt.com/docs/codex/cli).</p>
+</main>
+</body>
+</html>

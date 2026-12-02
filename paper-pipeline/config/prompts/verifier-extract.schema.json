@@ -1,0 +1,39 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["citekey", "results", "conclusions", "notes"],
+  "properties": {
+    "citekey": {"type": "string"},
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "metric", "value", "condition", "page", "evidence_quote"],
+        "properties": {
+          "id": {"type": "string"},
+          "metric": {"type": "string"},
+          "value": {"type": "string"},
+          "condition": {"type": "string"},
+          "page": {"type": "integer"},
+          "evidence_quote": {"type": "string"}
+        }
+      }
+    },
+    "conclusions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "statement", "page", "evidence_quote"],
+        "properties": {
+          "id": {"type": "string"},
+          "statement": {"type": "string"},
+          "page": {"type": "integer"},
+          "evidence_quote": {"type": "string"}
+        }
+      }
+    },
+    "notes": {"type": "string"}
+  }
+}

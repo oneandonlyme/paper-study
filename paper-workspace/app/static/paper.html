@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>논문 보기 · 논문 작업공간</title>
+<link rel="stylesheet" href="/static/vendor/pdfjs/web/pdf_viewer.css">
+<link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body class="page-paper">
+<header class="topbar paper-top">
+  <a class="brand" href="/">← 목록</a>
+  <span class="title" id="title">불러오는 중…</span>
+  <div class="seg view-switch" id="viewSwitch" role="group" aria-label="보기 전환(좁은 화면)">
+    <button type="button" data-view="pdf" aria-pressed="false">PDF</button>
+    <button type="button" data-view="note" aria-pressed="true">노트</button>
+  </div>
+  <button class="more-btn" type="button" id="moreBtn" aria-expanded="false" aria-controls="moreBox" aria-label="더보기" data-more-open>⋯</button>
+  <div class="more-box" id="moreBox" role="group" aria-label="더보기" tabindex="-1" hidden></div>
+  <div class="seg fs-ctl" id="fontSize" data-more role="group" aria-label="본문 글자 크기(해설·번역·조교)">
+    <button type="button" data-fs="s" aria-pressed="false" aria-label="글자 작게" title="본문 글자 작게">가</button>
+    <button type="button" data-fs="m" aria-pressed="true" aria-label="글자 보통" title="본문 글자 보통">가</button>
+    <button type="button" data-fs="l" aria-pressed="false" aria-label="글자 크게" title="본문 글자 크게">가</button>
+  </div>
+  <button class="btn small" type="button" id="readBtn" data-more aria-pressed="false" hidden>읽음으로 표시</button>
+  <span class="small muted read-hint" id="readHint" data-more role="status" hidden></span>
+  <select class="input" id="runSelect" data-more title="해설 run" hidden></select>
+  <button class="btn small" type="button" id="exportBtn" data-more title="점검을 통과한 이 해설을 노트 폴더/에 사본으로 둔다(덮어쓰지 않음)" hidden>노트 폴더로 내보내기</button>
+  <span class="small muted export-msg" id="exportMsg" data-more role="status"></span>
+</header>
+
+<div class="split" id="split" data-view="note">
+  <section class="pane pdf-pane" aria-label="PDF">
+    <div class="pdf-toolbar">
+      <button class="btn small ghost" type="button" id="prev" title="이전 쪽">◀</button>
+      <input class="input page-input" id="pageNum" inputmode="numeric" aria-label="쪽 번호" value="1">
+      <span class="small muted" id="pageCount">/ –</span>
+      <button class="btn small ghost" type="button" id="next" title="다음 쪽">▶</button>
+      <span class="sep"></span>
+      <button class="btn small ghost" type="button" id="zoomOut" title="축소">−</button>
+      <span class="small muted" id="zoomLabel">–</span>
+      <button class="btn small ghost" type="button" id="zoomIn" title="확대">+</button>
+      <button class="btn small ghost" type="button" id="fitWidth" title="폭 맞춤">폭 맞춤</button>
+    </div>
+    <div class="pdf-container">
+      <div id="pdfScroll"><div id="viewer" class="pdfViewer"></div></div>
+      <div class="pdf-msg" id="pdfMsg">PDF를 불러오는 중…</div>
+      <button class="btn primary back-note" type="button" id="backToNote" hidden title="누른 칩·문단이 있던 노트 위치로 돌아간다">← 노트로</button>
+    </div>
+  </section>
+
+  <div class="divider" id="divider" role="separator" aria-orientation="vertical" title="끌어서 너비 조절"></div>
+
+  <section class="pane note-pane" aria-label="해설·번역·조교·마인드맵·연관 논문·튜터">
+    <div class="pane-tabs" role="tablist" aria-label="보기 선택">
+      <button type="button" role="tab" id="tabExplain" aria-controls="panelExplain" aria-selected="true">해설</button>
+      <button type="button" role="tab" id="tabTranslate" aria-controls="panelTranslate" aria-selected="false" tabindex="-1" data-tab="translate">번역</button>
+      <button type="button" role="tab" id="tabAssistant" aria-controls="panelAssistant" aria-selected="false" tabindex="-1" data-tab="assistant">조교</button>
+      <button type="button" role="tab" id="tabMindmap" aria-controls="panelMindmap" aria-selected="false" tabindex="-1" data-tab="mindmap">마인드맵</button>
+      <button type="button" role="tab" id="tabRelated" aria-controls="panelRelated" aria-selected="false" tabindex="-1" data-tab="related">연관 논문</button>
+      <button type="button" role="tab" id="tabTutor" aria-controls="panelTutor" aria-selected="false" tabindex="-1" data-tab="tutor">튜터</button>
+    </div>
+    <div class="tab-panel" id="panelExplain" role="tabpanel" aria-labelledby="tabExplain">
+      <div class="explain-cover" id="explainCover" hidden>
+        <p><strong>튜터 진행 중입니다.</strong> 먼저 내 말로 설명해 보도록 해설을 접어 두었습니다.</p>
+        <p><button class="btn primary" type="button" id="explainOpen">해설 열기</button> <button class="btn" type="button" id="explainToTutor">튜터로 가기</button></p>
+      </div>
+      <div class="note-toolbar" data-more>
+        <nav class="toc" id="toc" aria-label="절 목차"></nav>
+        <select class="input toc-select" id="tocSelect" aria-label="절로 가기" hidden></select>
+        <label class="switch"><input type="checkbox" id="sentToggle" checked> 해석·배경 문장 구분</label>
+      </div>
+      <div class="note-scroll" id="noteScroll">
+        <article class="note show-sentences" id="note"></article>
+      </div>
+    </div>
+    <div class="tab-panel" id="panelTranslate" role="tabpanel" aria-labelledby="tabTranslate" hidden>
+      <div class="note-toolbar tr-toolbar" data-more>
+        <div class="seg" id="trMode" role="group" aria-label="번역 보기 방식">
+          <button type="button" data-mode="pair" aria-pressed="true">원문·번역 나란히</button>
+          <button type="button" data-mode="ko" aria-pressed="false">번역만</button>
+        </div>
+        <select class="input" id="trRun" title="번역 run" hidden></select>
+        <span class="spacer"></span>
+        <button class="btn small" type="button" id="trGen" title="덩어리(몇 쪽)마다 Claude를 1번(점검 불통과면 2번) 부른다. 비용이 든다">번역 생성</button>
+      </div>
+      <div class="tr-status" id="trStatus" data-more="line" role="status" hidden></div>
+      <div class="note-scroll" id="trScroll">
+        <article class="tr-doc" id="trDoc"></article>
+      </div>
+    </div>
+    <div class="tab-panel" id="panelAssistant" role="tabpanel" aria-labelledby="tabAssistant" hidden>
+      <div class="note-toolbar as-toolbar" data-more>
+        <label class="as-field">조교 <select class="input" id="asWho" aria-label="조교 고르기"></select></label>
+        <label class="switch small" id="asRqWrap" title="자료 폴더 config/research.md의 연구주제 요약을 맥락으로 넣는다(조교 설정 use_rq가 true일 때만)"><input type="checkbox" id="asRq" checked> 내 연구 맥락</label>
+        <span class="spacer"></span>
+        <select class="input" id="asConv" aria-label="대화 기록" title="이 논문의 대화 기록(이 컴퓨터의 data/에 저장)"></select>
+        <button class="btn small" type="button" id="asNew">새 대화</button>
+        <button class="btn small ghost" type="button" id="asDel" title="고른 대화를 이 컴퓨터에서 지운다(되돌릴 수 없음)">삭제</button>
+      </div>
+      <div class="as-info" id="asInfo" data-more></div>
+      <div class="note-scroll" id="asScroll">
+        <div class="as-log" id="asLog"></div>
+      </div>
+      <form class="as-form" id="asForm">
+        <textarea class="input" id="asQ" rows="3" maxlength="2000" placeholder="이 논문에 대해 묻기 (⌘/Ctrl+Enter로 보내기)" aria-label="질문"></textarea>
+        <div class="as-form-row">
+          <span class="small muted" id="asCount">0/2000</span>
+          <span class="as-status small" id="asStatus" role="status" aria-live="polite"></span>
+          <span class="spacer"></span>
+          <button class="btn small ghost" type="button" id="asCancel" hidden title="답하는 중인 paper_run과 하위 프로세스를 끝낸다(호출로 세고 비용 미확인)">취소</button>
+          <button class="btn primary small" type="submit" id="asSend" title="도구 없는 모델 호출 1회. 비용이 든다">묻기</button>
+        </div>
+      </form>
+    </div>
+    <div class="tab-panel" id="panelMindmap" role="tabpanel" aria-labelledby="tabMindmap" hidden>
+      <div class="note-toolbar mm-toolbar">
+        <div class="seg" role="group" aria-label="확대·축소">
+          <button type="button" id="mmZoomOut" title="축소 (Ctrl/⌘+휠·두 손가락으로도)" aria-label="축소" disabled>−</button>
+          <button type="button" id="mmFit" title="전체가 보이게 맞춤" disabled>맞춤</button>
+          <button type="button" id="mmZoomIn" title="확대" aria-label="확대" disabled>+</button>
+        </div>
+        <button class="btn small ghost" type="button" id="mmExpand" data-short="펼치기" aria-label="모두 펼치기" disabled>모두 펼치기</button>
+        <button class="btn small ghost" type="button" id="mmCollapse" data-short="절만" aria-label="절만 보기" disabled>절만 보기</button>
+        <span class="spacer"></span>
+        <label class="switch small" data-more title="연관 논문 탭에서 조회해 캐시된 연관 논문(탑티어 먼저, 목록마다 상위 8개)을 가지로 붙인다. 바깥 조회는 하지 않는다"><input type="checkbox" id="mmRelated" disabled> 연관 논문 가지</label>
+        <label class="switch small" id="mmExportRelWrap" data-more title="Canvas로 내보낼 때 캐시된 연관 논문 가지도 넣는다(기본 끔)" hidden><input type="checkbox" id="mmExportRelated"> Canvas에 연관 가지</label>
+        <button class="btn small" type="button" id="mmExport" data-more="line" data-more-open data-short="Canvas" aria-label="Canvas로 내보내기" title="이 마인드맵을 Obsidian Canvas 파일로 노트 폴더/에 둔다(paper-pipeline이 쓴다. 덮어쓰지 않고, 같은 내용이면 건너뛴다)" hidden>Canvas로 내보내기</button>
+        <span class="small muted" id="mmExportMsg" data-more role="status"></span>
+      </div>
+      <div class="mm-status small muted" id="mmStatus" role="status"></div>
+      <div class="mm-view" id="mmView">
+        <svg id="mmSvg" class="mm-svg" role="group" aria-label="논문 마인드맵(가지를 누르면 펼치고 접음, 끌어서 이동)"></svg>
+      </div>
+      <div class="mm-detail" id="mmDetail" aria-live="polite">
+        <div class="legend">
+          <span>가지를 누르면 펼치고 접습니다. 잎을 누르면 전체 글이 여기 보이고, 사실 잎은 PDF가 그 쪽으로 갑니다.</span>
+          <span><span class="ptag ptag-fact"><span class="ptag-k">사실</span>p.N</span> 원문 N쪽</span>
+          <span><span class="ptag ptag-interp">해석</span> AI의 풀이·평가</span>
+          <span><span class="ptag ptag-bg">배경</span> 논문 밖 일반 지식</span>
+        </div>
+      </div>
+    </div>
+    <div class="tab-panel" id="panelRelated" role="tabpanel" aria-labelledby="tabRelated" hidden>
+      <div class="note-toolbar rp-toolbar" data-more>
+        <div class="seg" id="rpView" role="group" aria-label="연관 논문 보기">
+          <button type="button" data-view="references" aria-pressed="true">참고문헌</button>
+          <button type="button" data-view="cited_by" aria-pressed="false">피인용</button>
+          <button type="button" data-view="related" aria-pressed="false">관련</button>
+          <button type="button" data-view="explore" aria-pressed="false">탑티어 탐색</button>
+          <button type="button" data-view="kci" aria-pressed="false">KCI</button>
+        </div>
+        <span class="spacer"></span>
+        <label class="switch small" title="자료 폴더 config/venues.yaml에 적은 곳만"><input type="checkbox" id="rpTierOnly"> 탑티어만</label>
+        <select class="input" id="rpSort" aria-label="정렬">
+          <option value="default">기본 순서</option>
+          <option value="recent">최신순</option>
+          <option value="cited">피인용순</option>
+          <option value="rq">연구 관련도</option>
+        </select>
+      </div>
+      <div class="rp-status small" id="rpStatus" data-more="line" role="status" aria-live="polite"></div>
+      <form class="rp-form" id="rpExplore" hidden>
+        <fieldset class="rp-tiers" id="rpTiers"><legend class="small muted">학회·저널</legend></fieldset>
+        <div class="rp-form-row">
+          <label class="small">최근 <input class="input rp-years" id="rpYears" type="number" min="1" max="10" value="3" aria-label="최근 몇 년"> 년</label>
+          <input class="input rp-kw" id="rpKeywords" maxlength="300" aria-label="키워드(OpenAlex 검색식)" title="OpenAlex 검색식: 따옴표 = 구, OR·AND·NOT은 대문자. 이 글·고른 source ID·연도만 OpenAlex로 보낸다">
+          <select class="input" id="rpExSort" aria-label="탐색 정렬"><option value="recent">최신순</option><option value="cited">피인용순</option></select>
+          <button class="btn small primary" type="submit" id="rpExGo" title="OpenAlex 검색 1회($0.001 차감, 같은 검색은 캐시)">탐색</button>
+        </div>
+      </form>
+      <form class="rp-form" id="rpKci" hidden>
+        <div class="rp-form-row">
+          <select class="input" id="rpKciField" aria-label="KCI 검색 칸"><option value="title">제목</option><option value="keyword">키워드</option><option value="doi">DOI</option></select>
+          <input class="input rp-kw" id="rpKciQuery" maxlength="200" aria-label="KCI 검색어" title="이 글만 KCI로 보낸다">
+          <button class="btn small primary" type="submit" id="rpKciGo">KCI 검색</button>
+        </div>
+      </form>
+      <div class="note-scroll" id="rpScroll">
+        <ul class="rp-list" id="rpList"></ul>
+      </div>
+    </div>
+    <div class="tab-panel" id="panelTutor" role="tabpanel" aria-labelledby="tabTutor" hidden>
+      <div class="note-toolbar tu-toolbar">
+        <ol class="tu-stages" id="tuStages" aria-label="튜터 단계"></ol>
+        <span class="spacer"></span>
+        <button class="btn small ghost" type="button" id="tuRestart" data-more title="지금 기록을 보관하고 처음부터 다시 시작한다(같은 논문의 지도·질문은 저장된 것을 다시 써서 비용이 들지 않는다)" hidden>다시 시작</button>
+        <button class="tu-toggle" type="button" id="tuMore" aria-expanded="false" aria-controls="moreBox" aria-label="비용·기록 자세히, 다시 시작" data-more-open></button>
+      </div>
+      <div class="as-info small" id="tuInfo" data-more>
+        <div class="as-info-line" id="tuLine"></div>
+        <div id="tuWarn"></div>
+      </div>
+      <div class="note-scroll" id="tuScroll" tabindex="-1">
+        <div class="tu-doc" id="tuDoc"></div>
+      </div>
+      <form class="as-form" id="tuForm" hidden>
+        <label class="small muted" id="tuLabel" for="tuText"></label>
+        <textarea class="input" id="tuText" rows="4" maxlength="1200"></textarea>
+        <div class="as-form-row">
+          <span class="small muted" id="tuCount">0/1200</span>
+          <span class="as-status small" id="tuStatus" role="status" aria-live="polite"></span>
+          <span class="small muted" id="tuElapsed"></span>
+          <span class="spacer"></span>
+          <button class="btn small ghost" type="button" id="tuCancel" hidden title="실행 중인 paper_run과 하위 프로세스를 끝낸다(호출로 세고 비용 미확인)">취소</button>
+          <button class="btn small ghost" type="button" id="tuSkip" hidden title="이 개념의 설명을 건너뛴다(나중에 다시 설명할 수 있다)">건너뛰기</button>
+          <button class="btn primary small" type="submit" id="tuSend" title="도구 없는 모델 호출 1회. 비용이 든다">보내기</button>
+        </div>
+      </form>
+    </div>
+  </section>
+</div>
+
+<script type="module" src="/static/vendor/pdfjs/build/pdf.min.mjs"></script>
+<script type="module" src="/static/vendor/pdfjs/web/pdf_viewer.mjs"></script>
+<script defer src="/static/vendor/katex/katex.min.js"></script>
+<script type="module" src="/static/js/paper.js"></script>
+<script type="module" src="/static/js/lanbar.js"></script>
+<script type="module" src="/static/js/more.js"></script>
+</body>
+</html>

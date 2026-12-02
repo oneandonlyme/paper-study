@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>읽은 논문 비교 · 논문 작업공간</title>
+<link rel="stylesheet" href="/static/css/app.css">
+<script type="module" src="/static/js/reading.js"></script>
+<script type="module" src="/static/js/lanbar.js"></script>
+<script type="module" src="/static/js/more.js"></script>
+</head>
+<body class="page-list page-ideas page-reading">
+<header class="topbar">
+  <a class="brand" href="/">논문 작업공간</a>
+  <span class="id-crumb">읽은 논문 비교</span>
+  <span class="local-badge">127.0.0.1 전용 · 비교표는 모델을 부르지 않음 · 빈틈·아이디어를 만들 때만 확인한 글을 Claude로 1회 보냄(도구 없음)</span>
+  <span class="spacer"></span>
+  <a class="topbar-link" href="/ideas">연구 아이디어</a>
+  <button class="more-btn" type="button" id="moreBtn" aria-expanded="false" aria-controls="moreBox" aria-label="더보기" data-more-open>⋯</button>
+  <div class="more-box" id="moreBox" role="group" aria-label="더보기" tabindex="-1" hidden></div>
+  <div class="seg fs-ctl" id="fontSize" data-more role="group" aria-label="본문 글자 크기(비교표·아이디어)">
+    <button type="button" data-fs="s" aria-pressed="false" aria-label="글자 작게" title="본문 글자 작게">가</button>
+    <button type="button" data-fs="m" aria-pressed="true" aria-label="글자 보통" title="본문 글자 보통">가</button>
+    <button type="button" data-fs="l" aria-pressed="false" aria-label="글자 크게" title="본문 글자 크게">가</button>
+  </div>
+</header>
+
+<main class="list-main">
+  <div class="top-grid">
+    <section class="panel" aria-labelledby="pickTitle">
+      <h2 id="pickTitle">1. 읽은 논문 고르기</h2>
+      <p class="small muted id-lead">읽음으로 표시한 논문을 <span id="maxPapers">20</span>편까지 고르면 검증 노트와 내 글을 나란히 봅니다(모델을 부르지 않습니다). 고른 순서가 P1, P2 …입니다. 읽음 표시는 <a href="/">목록</a>이나 논문 보기에서 켭니다.</p>
+      <div class="id-chosen" id="chosen" aria-live="polite"><span class="empty">아직 고른 논문이 없습니다.</span></div>
+      <input class="input id-q" id="q" type="search" placeholder="제목·citekey 검색" autocomplete="off" aria-label="읽은 논문 검색">
+      <ul class="id-cands" id="reads" aria-label="읽은 논문"><li class="empty">불러오는 중…</li></ul>
+      <div class="id-opts">
+        <button class="btn" type="button" id="pickAll">보이는 논문 모두 고르기</button>
+        <button class="btn" type="button" id="pickNone">모두 빼기</button>
+        <span class="spacer" style="flex:1"></span>
+        <button class="btn primary" type="button" id="goCompare" disabled>비교표 보기</button>
+      </div>
+      <div class="form-msg" id="msg" role="status"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="savedTitle">
+      <h2 id="savedTitle">저장한 빈틈·아이디어 <span class="small muted" id="usage"></span></h2>
+      <ol class="id-saved" id="saved"><li class="empty">아직 기록이 없습니다.</li></ol>
+      <p class="note-cost" id="limitsNote">한 번에 1건, Claude 1회(다시 부르지 않음). 하루 상한은 연구 아이디어와 합쳐서 셉니다.</p>
+      <p class="note-cost">기록은 이 컴퓨터의 web/ideas/에 남습니다(보낸 내 글 사본·프롬프트 포함). "삭제"는 두 번 눌러야 지웁니다(되돌릴 수 없음).</p>
+    </section>
+  </div>
+
+  <section class="panel rd-cmp" id="cmp" aria-labelledby="cmpTitle" hidden>
+    <div class="id-res-head"><h2 id="cmpTitle" tabindex="-1">2. 비교표</h2><span id="cmpBadges"></span></div>
+    <p class="small muted">검증 노트와 내 글에 적힌 값만 보입니다(모델을 부르지 않음, 없는 값은 지어내지 않음). 쪽을 누르면 PDF 그 쪽, 번호를 누르면 그 근거 행으로 갑니다.</p>
+    <div class="id-opts rd-tools">
+      <label class="small">항목 <select class="input" id="dim"></select></label>
+      <span class="spacer" style="flex:1"></span>
+      <a class="btn small" href="#next">빈틈 찾기로</a>
+    </div>
+    <div class="rd-table" id="table"></div>
+  </section>
+
+  <section class="panel" id="next" aria-labelledby="nextTitle" hidden>
+    <h2 id="nextTitle">3. 빈틈 찾기 · 아이디어</h2>
+    <p class="small muted id-lead">단추를 누르면 먼저 <strong>Claude로 보낼 내용</strong>을 보여 줍니다. 거기서 확인하고 눌러야 나갑니다.</p>
+    <div class="id-opts">
+      <button class="btn primary" type="button" id="makeGaps">빈틈 후보 만들기</button>
+      <label class="small id-rq"><input type="checkbox" id="useRq" checked> 내 연구 맥락 넣기</label>
+      <button class="btn danger" type="button" id="cancel" hidden>취소</button>
+    </div>
+    <div class="rd-own">
+      <label class="small" for="ownGap">내가 찾은 빈틈(한 줄, 선택)</label>
+      <input class="input id-q" id="ownGap" maxlength="300" autocomplete="off" placeholder="예: 두 논문 모두 작은 표본에서만 재었다">
+    </div>
+    <div class="id-opts">
+      <label class="small">아이디어 수
+        <select id="count" class="input id-count"><option value="3" selected>3개</option><option value="4">4개</option><option value="5">5개</option></select>
+      </label>
+      <button class="btn primary" type="button" id="makeIdeas" disabled>아이디어 만들기</button>
+      <span class="small muted" id="pickedGaps"></span>
+    </div>
+    <div class="form-msg" id="runMsg" role="status"></div>
+  </section>
+
+  <section class="panel rd-send" id="send" aria-labelledby="sendTitle" hidden>
+    <h2 id="sendTitle" tabindex="-1">Claude로 보낼 내용 확인</h2>
+    <div id="sendBody"></div>
+    <div class="form-msg" id="sendMsg" role="status"></div>
+    <div class="id-opts">
+      <button class="btn primary" type="button" id="sendGo">이대로 보내고 만들기</button>
+      <button class="btn" type="button" id="sendNo">그만두기</button>
+    </div>
+  </section>
+
+  <section class="panel id-result" id="result" aria-labelledby="resTitle" hidden>
+    <div class="id-res-head"><h2 id="resTitle" tabindex="-1">결과</h2><span id="resBadges"></span></div>
+    <div class="id-meta small" id="resMeta"></div>
+    <div class="id-check" id="resCheck"></div>
+    <div class="rd-ref small" id="refNote" role="status" hidden></div>
+    <div class="id-disclaimer small" id="resDisc"><b>번호·쪽·숫자·형식만 기계로 점검했고 문장의 뜻은 확인하지 않았습니다.</b> 문장 아래 "근거 보기"로 노트의 그 행과 조건·사용자의 글을 펴서 직접 대조하세요. 자가 평가는 AI가 공개된 일반 심사 기준으로 매긴 것이며 실제 심사 결과가 아닙니다. 빈틈은 고른 논문들 안에서 본 것이라, 다른 논문이 이미 했는지는 따로 확인해야 합니다.</div>
+    <div class="id-legend small">
+      <span class="ptag ptag-fact"><span class="ptag-k">P1·R3</span>p.6</span> 노트의 사실(번호는 비교표, 쪽은 PDF) ·
+      <span class="ptag ptag-interp">해석</span> AI의 풀이·AI 한계 ·
+      <span class="ptag ptag-mine">사용자의 글</span> 「」는 내 글을 글자 그대로 옮긴 것(내 의견, 논문의 사실 아님) ·
+      <span class="ptag ptag-gap">빈틈</span> 출발한 빈틈 ·
+      <span class="ptag ptag-prop">제안</span> 새 제안
+    </div>
+    <article class="id-doc" id="resDoc"></article>
+  </section>
+</main>
+</body>
+</html>

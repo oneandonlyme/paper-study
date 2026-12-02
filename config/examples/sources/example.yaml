@@ -1,0 +1,12 @@
+# 수집 설정 예시(선택 기능, 기본 꺼짐). 켜려면 이 파일을 <자료 폴더>/config/sources/<이름>.yaml로 복사해 고친다.
+# 값은 모두 지어낸 것이다. 수집 어댑터(paper-pipeline/scripts/sources/lab_pages.py)는 <기록 폴더>/_collect/*.json(연구자별 조사 결과)을
+# 표준 후보 행으로 바꾸고, period 안에 나온 논문인지 판정한다. 사람·학교 이름은 이 파일과 조사 결과에만 두고 코드에는 넣지 않는다.
+source:
+  name: example                     # 후보 행의 source 칸(생략하면 파일 이름)
+  url: "https://lab.example.org/members"
+  retrieved: "2026-01-01"
+period:                             # 수집 기간(YYYY-MM-DD). 비우면 멈춘다(기본값으로 바꾸지 않는다)
+  from: "2025-01-01"
+  to: "2026-12-31"
+professors:                         # 참고용 목록(어댑터는 읽지 않는다. 조사할 때 쓴다)
+  - {name: 홍길동, fields: [온라인 학습, 학습 분석], lab_url: "https://lab.example.org"}

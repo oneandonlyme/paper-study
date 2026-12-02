@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>로그인 · 논문 작업공간</title>
+<link rel="stylesheet" href="/static/css/login.css">
+<script type="module" src="/static/js/login.js"></script>
+</head>
+<body>
+<main class="login">
+  <h1>논문 작업공간</h1>
+  <p class="sub">같은 네트워크(LAN)나 Tailscale로 접속했습니다. 비밀번호를 입력하세요.</p>
+  <form id="loginForm" autocomplete="on">
+    <label for="pw">비밀번호</label>
+    <input id="pw" name="password" type="password" autocomplete="current-password" required autofocus>
+    <button type="submit" id="submit">로그인</button>
+  </form>
+  <p class="msg" id="msg" role="status" aria-live="polite"></p>
+  <p class="warn">주의: 이 연결은 HTTP(암호화 없음)입니다. 같은 Wi-Fi에서는 비밀번호와 화면 내용이 도청될 수 있습니다. 신뢰하는 집 네트워크에서만 쓰세요. (Tailscale 주소로 열었으면 기기 사이는 Tailscale 터널 안에서 암호화됩니다.)</p>
+  <p class="sub">paper-study 2026.12.02 · Copyright (C) 2026 paper-study 작성자 (paper-study authors) · AGPL-3.0-only, 보증 없음 · 이 판의 소스는 받은 zip(설치 폴더)에 모두 들어 있습니다(LICENSE·COPYRIGHT·THIRD_PARTY.md). 다른 기기에서 보고 있으면 이 화면을 켠 사람에게 zip을 달라고 하세요.</p>
+</main>
+</body>
+</html>

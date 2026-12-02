@@ -1,0 +1,14 @@
+#!/bin/sh
+# 실행기(터미널용). 예: ./paper-run explain <citekey>   ./paper-run read <PDF 경로>   ./paper-run status   ./paper-run doctor
+#   ./paper-run weekly status|prepare|guide|check|fetch …   주간 학습(선택 기능, macOS·Linux. <자료 폴더>/config/curriculum.yaml이 있을 때만)
+set -eu
+HERE=$(cd "$(dirname "$0")" && pwd)
+if [ -L "$HERE/.venv" ] || [ -L "$HERE/.venv/bin" ]; then
+  echo ".venv가 링크라 실행하지 않습니다. 진짜 폴더로 바꾸거나 새 폴더에 다시 설치하세요." >&2
+  exit 2
+fi
+if [ "${1:-}" = weekly ]; then
+  shift
+  exec "$HERE/.venv/bin/python" "$HERE/paper-pipeline/scripts/weekly_paper.py" "$@"
+fi
+exec "$HERE/.venv/bin/python" "$HERE/paper-pipeline/scripts/paper_run.py" "$@"

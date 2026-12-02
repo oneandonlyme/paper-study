@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>논문 작업공간</title>
+<link rel="stylesheet" href="/static/css/app.css">
+<script type="module" src="/static/js/list.js"></script>
+<script type="module" src="/static/js/lanbar.js"></script>
+<script type="module" src="/static/js/more.js"></script>
+</head>
+<body class="page-list">
+<header class="topbar">
+  <a class="brand" href="/">논문 작업공간</a>
+  <span class="local-badge">127.0.0.1 전용 · 화면은 바깥 주소를 부르지 않음 · 해설 생성 때만 paper_run이 Claude 호출</span>
+  <span class="demo-badge" id="demoBadge" hidden>시험 노트 표시 중</span>
+  <span class="spacer"></span>
+  <a class="topbar-link" href="/reading">읽은 논문 비교</a>
+  <a class="topbar-link" href="/ideas">연구 아이디어</a>
+  <button class="more-btn" type="button" id="moreBtn" aria-expanded="false" aria-controls="moreBox" aria-label="더보기" data-more-open hidden>⋯</button>
+  <div class="more-box" id="moreBox" role="group" aria-label="더보기" tabindex="-1" hidden></div>
+</header>
+
+<main class="list-main">
+  <div class="gen-more">
+    <button class="btn" type="button" id="genMore" aria-expanded="false" aria-controls="topGrid">해설 생성 · 작업</button>
+    <span class="small muted" id="genState" role="status"></span>
+  </div>
+  <div class="top-grid" id="topGrid">
+    <section class="panel" aria-labelledby="genTitle">
+      <h2 id="genTitle">해설 생성</h2>
+      <div class="gen-block">
+        <h3>등록된 citekey(papers의 PDF)</h3>
+        <form class="gen-row" id="ckForm">
+          <input class="input" id="ckInput" list="ckList" placeholder="citekey 입력·선택 (예: hong2025sample)" autocomplete="off" required>
+          <datalist id="ckList"></datalist>
+          <button class="btn primary" type="submit">해설 생성</button>
+        </form>
+      </div>
+      <div class="gen-block">
+        <h3>PDF 올리기(web/uploads에 저장)</h3>
+        <form class="gen-row" id="upForm">
+          <label class="file-label" id="fileLabel"><input type="file" id="fileInput" accept="application/pdf,.pdf"><span id="fileName">PDF 파일 고르기</span></label>
+          <input class="input" id="upCitekey" placeholder="citekey(파일을 고르면 제안)" style="flex:0 1 220px" autocomplete="off" aria-describedby="ckSuggest">
+          <button class="btn primary" type="submit" id="upSubmit">올리고 생성</button>
+        </form>
+        <div class="ck-suggest" id="ckSuggest" role="status" hidden>
+          <div class="ck-why" id="ckWhy"></div>
+          <div class="ck-check" id="ckCheck"></div>
+        </div>
+      </div>
+      <div class="form-msg" id="genMsg" role="status"></div>
+      <p class="note-cost">한 번에 1건씩 실행합니다(나머지는 대기). Claude 1회, 점검 불통과면 1회 더. 긴 논문은 시간·비용이 더 듭니다. 실행 중에도 "취소"로 끝낼 수 있습니다(그때까지의 호출 비용은 듭니다). 통과한 해설은 노트 폴더/에 사본이 생깁니다.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="jobsTitle">
+      <h2 id="jobsTitle">작업</h2>
+      <div class="jobs-note" id="jobsNote" role="status"></div>
+      <ol class="jobs" id="jobs"><li class="empty">아직 작업이 없습니다.</li></ol>
+    </section>
+  </div>
+
+  <section aria-labelledby="papersTitle">
+    <div class="papers-head">
+      <h2 id="papersTitle">논문</h2>
+      <span class="counts" id="counts"></span>
+      <span class="spacer" style="flex:1"></span>
+      <input class="input" id="q" type="search" placeholder="제목·citekey·저자 검색" autocomplete="off">
+      <div class="seg" role="group" aria-label="보기 범위" id="scope">
+        <button type="button" data-scope="work" aria-pressed="true">PDF·해설 있음</button>
+        <button type="button" data-scope="explained" aria-pressed="false">해설 있음</button>
+        <button type="button" data-scope="read" aria-pressed="false">읽은 논문만</button>
+        <button type="button" data-scope="all" aria-pressed="false">전체</button>
+      </div>
+    </div>
+    <p class="small p-readnote" id="readNote" role="status" hidden></p>
+    <div class="table-wrap">
+      <table class="papers">
+        <thead>
+          <tr><th>논문</th><th>PDF</th><th>해설</th><th>check</th><th>생성 시각</th><th>번역</th><th>verified 노트</th><th></th></tr>
+        </thead>
+        <tbody id="rows"><tr><td colspan="8" class="empty">불러오는 중…</td></tr></tbody>
+      </table>
+    </div>
+    <p class="small muted papers-foot">"웹 N"은 위 작업 기록과 run-id가 같은 실행만 센 횟수입니다. 나머지는 명령·자동화로 실행했거나 작업 기록에 run-id가 없는 실행입니다.</p>
+  </section>
+  <p class="small muted papers-foot" id="about">paper-study 2026.12.02 · Copyright (C) 2026 paper-study 작성자 (paper-study authors) · AGPL-3.0-only, 보증 없음 · 이 판의 소스는 받은 zip(설치 폴더)에 모두 들어 있습니다(LICENSE·COPYRIGHT·THIRD_PARTY.md). 다른 기기에서 보고 있으면 이 화면을 켠 사람에게 zip을 달라고 하세요.</p>
+</main>
+</body>
+</html>

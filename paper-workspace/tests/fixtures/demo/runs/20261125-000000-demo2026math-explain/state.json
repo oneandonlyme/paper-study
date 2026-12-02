@@ -1,0 +1,22 @@
+{
+  "run_id": "20261125-000000-demo2026math-explain",
+  "command": "explain",
+  "created": "2026-11-25T00:00:00",
+  "updated": "2026-11-25T00:00:30",
+  "status": "passed",
+  "current": null,
+  "citekey": "demo2026math",
+  "input": {
+    "given": "demo2026math",
+    "pdf_rel": "paper-workspace/tests/fixtures/demo/demo2026math.pdf",
+    "registry": null
+  },
+  "result": {
+    "status": "passed",
+    "check": "passed",
+    "attempts": 1,
+    "model": "fixture"
+  },
+  "failure": null,
+  "note": "시험용 고정 run(paper-workspace tests/fixtures). paper_run이 만든 것이 아니다"
+}

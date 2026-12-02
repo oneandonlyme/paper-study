@@ -1,0 +1,169 @@
+# 논문 작업공간 (paper-study)
+
+논문 PDF를 올리면 **자기 컴퓨터에서** 자기 Claude 계정으로 한국어 해설·번역·조교·튜터·아이디어를 만들고, 원문 쪽과 나란히 보는 프로그램이다. 웹 화면은 이 컴퓨터(127.0.0.1)에서만 열린다.
+
+> **확인 범위**: macOS(Apple 칩, macOS 27, Python 3.14.3)에서 설치·실행을 확인했다. Linux(glibc 2.28 이상, x86_64·aarch64)와 Windows는 GitHub Actions에서 두 시험 묶음을 돌리는 것까지만 본다(실제 사용은 확인하지 않았다). Intel Mac은 PDF 부품(PyMuPDF) 판이 없어 쓸 수 없다.
+> Windows를 쓰면 `설치안내.html`을 먼저 연다(한 단계씩 따라 하는 안내. 압축 프로그램에 따라 한글 이름이 깨질 수 있어 같은 글을 `install-guide.html`로도 둔다). macOS에서는 Finder에서 두 번 눌러 푼다(터미널 `unzip`은 한글 이름 파일에서 멈추는 것을 확인했다).
+
+## 준비물
+
+| 무엇 | 필요한 것 |
+|---|---|
+| 컴퓨터 | macOS(Apple 칩), Linux(glibc 2.28 이상의 x86_64·aarch64. Ubuntu 20.04·Debian 10 이상 등. Alpine 같은 musl은 안 됨), 또는 Windows 10 1809 이상·11(64비트). 빈 공간 1GB 이상(받는 부품은 macOS에서 136MB였다. Python·Claude Code와 논문은 따로) |
+| Python | 3.14 (64비트). https://www.python.org/downloads/ . Debian·Ubuntu는 `python3.14-venv` 패키지도 필요하다 |
+| Claude Code | 필수. https://code.claude.com/docs/en/setup 대로 설치하고 터미널에서 `claude`를 한 번 실행해 로그인한다. Pro·Max·Ultra·Team·Enterprise·Console 계정이 필요하고 **무료 계정으로는 안 된다**(공식 문서, 2026.12.01. 확인) |
+| Codex | 선택. 독해 노트의 독립 검증, 튜터 표본 검증, Codex 조교에만 쓴다. https://learn.chatgpt.com/docs/codex/cli |
+
+## 받기
+
+- **GitHub(초대받은 경우)**: 저장소 화면의 초대를 수락한 뒤 `git clone <저장소 주소> paper-study` 또는 Releases의 zip(같은 내용, SHA-256을 함께 적어 둔다)을 받아 푼다. 비공개 저장소라 GitHub 계정으로 로그인해야 받을 수 있다. **받은 저장소에 push하지 않는다**(초대받은 사람도 쓰기 권한이 있어 실수로 올라갈 수 있다).
+- **zip**: 받은 zip을 공백·한글이 들어도 되는 폴더에 푼다(예: `~/Documents/논문 공부/paper-study`, Windows는 `C:\Users\<이름>\paper-study`처럼 짧은 경로).
+
+## 설치 → 실행
+
+| | macOS·Linux | Windows |
+|---|---|---|
+| 설치 | 터미널에서 `./install.sh` | `install.bat`을 두 번 누른다 |
+| 점검 | `./paper-run doctor`(설치 끝에 한 번 나온다) | `paper-run.bat doctor` |
+| 켜기 | `./run.sh` (브라우저까지 열려면 `./run.sh --open`) | `start.bat`을 두 번 누른다 |
+| 주소 | http://127.0.0.1:8765/ | 같음 |
+| 끄기 | 터미널에서 Ctrl-C | 창을 닫는다 |
+| 실행기 | `./paper-run …` | `paper-run.bat …` |
+
+- `./paper-run doctor`는 모델을 부르지 않고 Claude Code·Codex의 위치·판·로그인·필요한 옵션, 설정 판과 쓰는 위치, 켜진 선택 기능을 보여 준다. 문제가 있으면 무엇을 고칠지 적는다.
+
+- 설치는 이 폴더의 `.venv`(부품)와 자료 폴더 `library/`만 만든다. 관리자 권한을 쓰지 않고 시스템·셸·레지스트리 설정을 바꾸지 않는다. **여러 번 실행해도 자료와 설정을 지우거나 덮어쓰지 않는다.**
+- Windows의 `install.bat`은 정해진 절대 위치의 Python 3.14만 쓴다(python.org 설치 파일의 기본 위치 `%LocalAppData%\Programs\Python\Python314`·`%ProgramFiles%\Python314`, Python install manager의 `%LocalAppData%\Python`). 현재 폴더와 PATH에서 찾지 않는다. 그래서 다른 위치에 설치한 Python은 쓰지 못한다.
+- `.venv`·`library`와 그 안의 쓰는 폴더·설정 자리에 링크(심볼릭 링크·정션)가 있으면 설치와 실행을 멈춘다.
+- 받는 부품은 판과 해시가 고정돼 있다(`requirements.lock.txt`). 해시가 다르면 설치하지 않는다.
+- 자료 폴더를 다른 곳에 두려면 환경변수 `PAPER_STUDY_LIBRARY`에 절대 경로를 넣고 **설치할 때도 켤 때도** 같은 값을 쓴다. 폴더 이름에 공백·한글이 있어도 된다. PDF·기록·결과·웹 상태·노트 사본만 따로 두려면 아래 "자료의 자리"처럼 설정 파일의 위치 칸을 쓴다.
+- Linux에서는 자료 폴더를 로컬 디스크에 둔다(네트워크 디스크 NFS·SMB에서는 파일 잠금을 믿기 어렵다).
+- 설치 폴더나 자료 폴더를 나중에 옮기면 예전 실행 기록의 "이어 하기"와 해시 확인이 실패할 수 있다(기록에 절대 경로가 들어 있다). 처음부터 둘 곳에 두고 설치한다.
+
+## 첫 논문부터 순서대로
+
+1. **PDF 올리기와 해설**: 목록 화면의 "PDF 올리기"에서 파일을 고른다 → citekey(파일 별명)를 제안하면 확인하고 "올리고 생성". 몇 분 걸리고 "작업" 칸에 진행이 보인다. 또는 PDF를 `library/papers/<citekey>.pdf`로 넣고 목록에서 "해설 생성".
+2. **보기**: 목록에서 논문을 누르면 왼쪽 PDF, 오른쪽 해설이 나온다. `[사실-p.N]`을 누르면 PDF가 그 쪽으로 간다. `[사실-p.N]` = 원문에 있는 내용, `[해석]` = AI의 풀이, `[배경]` = 논문 밖 일반 지식.
+3. **번역**: "번역" 탭 → "번역 생성". 쪽 묶음마다 한 번씩 부르므로 긴 논문은 시간과 비용이 더 든다.
+4. **조교**: "조교" 탭에서 묻는다. 답에도 태그가 붙는다.
+5. **튜터**: "튜터" 탭 → "지도 만들기". 내가 먼저 설명하고 AI는 한 단계씩만 알려 준다.
+6. **마인드맵·연관 논문**: 탭에서 본다. 연관 논문은 OpenAlex(https://openalex.org)에 제목·DOI를 물어본다.
+7. **검증 노트(선택, Codex 필요)**: 터미널에서 `./paper-run read <citekey>` (Windows `paper-run.bat read <citekey>`). PDF가 `library/papers/<citekey>.pdf`에 있어야 한다. Claude가 쓴 노트를 Codex가 원문만 보고 따로 검증한다. 수십 분 걸릴 수 있다. 기존 노트 재검증은 `./paper-run verify <노트.md>`. Windows에서는 Codex가 1단계에서 정해진 꼴의 읽기 명령(`Get-Content`·`Select-String`으로 `pages.txt`만)이 아닌 명령을 쓴 기록이 있으면 결과를 쓰지 않고 `independence`로 멈춘다. 실행된 뒤의 기록을 보는 것이라 파일 접근을 막는 장치는 아니다.
+8. **읽은 논문 비교·아이디어**: 논문 화면에서 "읽음으로 표시" → 위쪽 "읽은 논문 비교"에서 검증 노트와 내 글을 나란히 보고 빈틈·아이디어를 만든다. 보낼 내용을 확인한 뒤에만 나간다. 원문으로 바로 만드는 것은 "연구 아이디어".
+
+Claude Code 안에서 `/paper-explain` 같은 스킬로 쓰려면 `./install.sh --with-skills`(Windows는 `install.bat --with-skills`). 홈의 Claude Code 스킬 폴더에 새 폴더를 만든다. 설치 폴더를 옮기면 다시 만들어야 한다(옛 폴더를 지우고 다시 실행).
+
+## 꼭 알 것
+
+- **혼자 쓰는 컴퓨터에서만 쓴다.** 로그인이 없어서, 켜 두면 같은 컴퓨터에 로그인한 다른 계정의 프로그램도 127.0.0.1로 논문·노트를 보고 실행을 걸 수 있다. 다른 사람 계정이 함께 있는 컴퓨터나 공용 컴퓨터에서는 쓰지 않는다.
+- **PDF 원문과 내가 쓴 질문·설명이 내 Claude 계정으로 나간다.** Codex 기능을 쓰면 내 Codex(ChatGPT) 계정으로도 나간다. 밖으로 보내면 안 되는 문서는 올리지 않는다.
+- 논문 저작권과 이용 조건은 쓰는 사람이 지킨다.
+- **비용 상한은 절대 상한이 아니다.** 다음 호출을 하기 전에 지금까지 확인된 비용으로 멈출지 정하므로, 마지막 호출이나 비용을 알 수 없는 호출(취소 등)은 막지 못한다. 구독 계정이면 사용량 한도가 닳는다.
+- **기계 점검은 형식·쪽·숫자만 본다.** 조건 누락이나 해석 오류는 잡지 못한다. 중요한 문장은 원문 쪽을 열어 확인한다. "점검 통과"는 "맞다"가 아니다.
+
+## 설정 바꾸기
+
+`library/config/`의 파일을 고친다(설치할 때 예시에서 복사됨. 원본 예시는 `config/examples/`). UTF-8로 저장한다(메모장의 기본값). 파일이 없으면 예시로 대신하지 않고 멈춘다 — 설치를 다시 실행하면 없는 것만 만든다.
+
+| 파일 | 내용 | 언제 적용 |
+|---|---|---|
+| `settings.yaml` | 자료의 자리(위치 칸), 노트 사본 폴더(Obsidian Vault 안의 폴더를 절대 경로로 적으면 그곳에 내보냄), Claude·Codex 명령과 모델 이름 | 서버를 다시 켤 때 |
+| `research.md` | 내 연구 주제(해설의 "내 연구와의 연결", 조교·아이디어) | 다음 호출부터 |
+| `codebook.md` | 독해 노트의 관련도 기준·칸 | 다음 호출부터 |
+| `venues.yaml` | 탑티어 학회·저널, 탐색 검색어, 관련도 낱말(예시는 정보보안 분야) | 화면 새로 고침 |
+| `assistants.yaml` | 조교의 관점·모델 | 다음 질문부터 |
+| `.env` | (선택) `OPENALEX_API_KEY=…`, `KCI_API_KEY=…`, `NOTION_TOKEN=…` | 서버를 다시 켤 때 |
+| `curriculum.yaml` | (선택 기능) 주간 학습 커리큘럼. 있으면 주간 학습이 켜진다 | 다음 명령부터 |
+| `sources/*.yaml` | (선택 기능) 국내 수집 대상·기간. 있으면 수집이 켜진다 | 다음 명령부터 |
+
+- 모델 이름이 틀리거나 계정에 권한이 없으면 실패 이유에 고칠 파일이 나온다. 설정 파일에 틀린 칸이 있으면 켜지지 않고 이유를 알린다.
+- 상한(하루 호출 수·비용, 파일 크기, 시간)은 설정 파일로 올릴 수 없게 했다. 바꾸려면 `paper-workspace/app/config.py`의 `Settings`(조교 `ask_*`, 아이디어 `ideas_*`, 튜터 `tutor_*`)와 `paper-pipeline/scripts/paper_run.py`의 `TRANSLATE_LIMITS`·`ASK_LIMITS`·`TUTOR_OPS`를 고치고 서버를 다시 켠다.
+
+### 자료의 자리 (settings.yaml 위치 칸)
+
+```yaml
+settings_version: 2
+papers_dir: ""     # 원본 PDF. 비우면 <자료 폴더>/papers
+records_dir: ""    # 실행 기록·등록부. 비우면 <자료 폴더>/records
+results_dir: ""    # 결과 노트(runs/는 손으로 고치지 않는다). 비우면 <자료 폴더>/results
+web_dir: ""        # 웹 화면의 상태. 비우면 <자료 폴더>/web
+notes_dir: ""      # 사람이 읽고 쓰는 사본. 비우면 <자료 폴더>/notes
+```
+
+- 값은 **이미 있는 폴더의 절대 경로**(`~` 허용)다. 상대 경로·없는 폴더·링크(바로 가기 폴더)·설치 폴더 안의 일반 폴더(기록이 git에 들어갈 수 있다)는 거절하고, `records_dir`·`results_dir`·`web_dir`가 같거나 한쪽이 다른 쪽 안이면 멈춘다. 멈출 때 파일·칸·고칠 예가 나온다. 조용히 기본 자리로 바꾸지 않는다.
+- 자리를 바꾸기 전에 쓰던 실행 기록에는 옛 절대 경로가 들어 있어, 기록을 옮기면 "이어 하기"와 해시 확인이 실패할 수 있다. 옮기지 않고 설정에 지금 자리를 적는 것이 안전하다.
+- **판 번호**: 새 판의 코드를 받아도 옛 설정 파일은 그대로 쓸 수 있다(새 칸은 비어 있는 것으로 보고 서버 첫 줄과 `doctor`에 한 번 알린다. 파일은 고치지 않는다). 설정이 코드보다 새 판이면 멈추고 코드를 새로 받으라고 알린다.
+
+### LAN 모드 (macOS만, 집 네트워크에서만)
+
+같은 Wi-Fi의 휴대폰에서 보려면 `./run.sh --set-password`로 비밀번호를 정하고 `./run.sh --lan`으로 켠다. 127.0.0.1과 이 컴퓨터의 사설 주소 하나에만 열리고 로그인해야 한다. 암호화되지 않은 HTTP라 같은 Wi-Fi에서 엿볼 수 있으므로 **믿는 집 네트워크에서만** 쓴다. 인터넷에 열기(포트 포워딩, Tailscale Funnel, 터널)는 하지 않는다. Tailscale이 켜져 있으면 그 주소로도 열린다. macOS 방화벽이 Python 수신을 물으면 허용해야 다른 기기에서 열린다. Windows·Linux에서는 켤 수 없다.
+
+### KCI (선택)
+
+국내 논문 조회는 KCI Open API 인증키를 `library/config/.env`에 `KCI_API_KEY=…`로 넣었을 때만 켜진다. 키가 없어 실제 응답은 확인하지 못했다.
+
+## 선택 기능 (기본 꺼짐)
+
+설정 파일을 두면 켜지고, 없으면 아무것도 읽거나 쓰지 않는다. 켰는지는 `./paper-run doctor`가 보여 준다.
+
+- **주간 논문 학습**(macOS·Linux): `config/examples/curriculum.yaml`을 `library/config/curriculum.yaml`로 복사해 고친다 → `./paper-run weekly status`로 확인 → `./paper-run weekly prepare`(다음 논문을 미리 독해·검증, Codex 필요) → 월요일에 `./paper-run weekly guide`(이번 주 안내를 노트 폴더의 `weekly/`, 또는 커리큘럼 `guide_dir`에 새 파일로). 저장된 안내 점검 `./paper-run weekly check "<안내.md>"`. 7절(나의 정리·질문)은 직접 쓴다.
+  - 정기 실행은 직접 등록한다(자동으로 서비스를 만들지 않는다). cron 예: `0 22 * * 4,6 cd "<설치 폴더>" && ./paper-run weekly precheck prepare && ./paper-run weekly prepare >> weekly.log 2>&1`, `0 7 * * 1 cd "<설치 폴더>" && ./paper-run weekly precheck guide && ./paper-run weekly guide >> weekly.log 2>&1`. macOS에서는 launchd를 써도 된다.
+  - Notion 사본(선택): 커리큘럼에 `notion:` 블록(데이터베이스 ID)을 두고 `library/config/.env`에 `NOTION_TOKEN=…`을 넣으면 안내의 AI 결과 절을 Notion에 올린다. 안내 본문이 Notion으로 나간다.
+- **국내 수집**: `config/examples/sources/example.yaml`을 `library/config/sources/<이름>.yaml`로 복사해 대상·기간을 고친다. 순서는 `paper-pipeline/scripts/README-scripts.md` "수집 순서". 등록부를 다시 만드는 명령이 있어 먼저 `--dry-run`으로 본다.
+
+## 갱신·삭제
+
+- **갱신(git)**: 서버를 끈 뒤 `git pull` → `./install.sh`(Windows `install.bat`) → `./paper-run doctor`. `library/`는 git에 들어가지 않아 그대로다.
+- **갱신(zip)**: 새 묶음을 다른 폴더에 풀고, 옛 폴더의 `library`를 새 폴더로 옮긴 뒤 설치를 다시 실행한다(위 "옮기면" 참고). 자료를 처음부터 따로 두려면 `PAPER_STUDY_LIBRARY`나 위치 칸을 쓴다.
+- **삭제**: 폴더를 지우면 된다. **`library/`에 논문·노트·기록이 있으니 먼저 따로 보관한다.** 스킬을 연결했으면 홈의 Claude Code 스킬 폴더에서 `paper-read`·`paper-verify`·`paper-explain`도 지운다. Claude Code·Python은 각자의 방법으로 지운다.
+
+## 자주 나는 문제
+
+| 증상 | 할 일 |
+|---|---|
+| 무엇이 문제인지 모르겠음 | `./paper-run doctor`(모델을 부르지 않는다)의 '문제' 줄을 본다 |
+| `설정 파일 …: …` | 나온 칸을 고친다(위 "자료의 자리"). 위치 칸은 이미 있는 폴더의 절대 경로여야 한다 |
+| `이 Linux에 맞는 PDF 부품(PyMuPDF)이 없습니다` | glibc 2.28 이상의 x86_64·aarch64 배포판에서 설치한다(Alpine은 안 됨) |
+| `Python 3.14를 찾지 못했습니다` | Python 3.14를 설치한다. Windows는 기본 위치(Install Now)에 설치해야 찾는다. macOS에서 다른 곳에 있으면 `PYTHON=/경로/python3.14 ./install.sh` |
+| `부품을 받지 못했습니다` | 인터넷과 pypi.org 접속을 확인하고 다시 실행한다 |
+| `DLL` 오류(Windows) | Microsoft Visual C++ 재배포 패키지(x64)가 필요하다. https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist 에서 받아 설치하고 다시 실행한다(관리자 확인이 나올 수 있다) |
+| `cli_missing` | Claude Code(또는 Codex)를 찾지 못함. 설치하고 **새 터미널**에서 `claude --version`을 확인한 뒤 다시 켠다. 다른 곳에 있으면 `settings.yaml`에 절대 경로를 적는다 |
+| `not_logged_in` | 터미널에서 `claude`(또는 `codex`)를 실행해 로그인한다 |
+| `model_unavailable` | 계정에서 쓸 수 있는 모델 이름으로 `settings.yaml`(조교는 `assistants.yaml`)을 바꾼다 |
+| `citekey …는 Windows에서 쓸 수 없다` | 50자 이하의 짧은 이름을 `--citekey`로 준다(자동으로 자르지 않는다) |
+| `링크(바로 가기 폴더·정션)라 쓰지 않는다` | 나온 자리를 진짜 폴더·파일로 바꾸거나 새 폴더에 다시 설치한다 |
+| `usage_limit` | 사용량 한도다. 풀린 뒤 다시 한다. 다른 모델로 자동으로 바꾸지 않는다 |
+| `check_failed` | 기계 점검에 두 번 걸렸다. 다시 만들면 통과할 수도 있다 |
+| 스캔본이라고 거절 | 글자가 없는 PDF는 다루지 못한다 |
+| `포트 8765을(를) 열 수 없습니다` | 이미 켜 둔 창이 있는지 본다. 아니면 `--port 8766` |
+| 번역이 "실행 중"에서 멈춤(강제로 끈 뒤) | 화면에서는 이어 할 수 없다. `./paper-run resume <run-id>` 또는 새로 만든다 |
+
+### 작업 기록이 깨졌을 때
+
+`library/web/jobs/jobs.json`을 읽지 못하면 원본을 `jobs.json.broken-<시각>`으로 남기고 빈 목록으로 시작한다. 논문·해설은 그대로다.
+
+### 다음 작업 보류가 풀리지 않을 때
+
+취소한 작업의 하위 프로그램이 끝났는지 확인하지 못하면 다음 작업을 시작하지 않는다. 화면에 남은 프로세스 번호가 나오면 그것이 끝났는지 보고, 끝났으면 서버를 다시 켠다.
+
+막히면 설치 폴더의 `support-log.txt` 하나를 보낸 사람에게 보낸다. 시각, 단계 이름, 정해 둔 코드(뜻은 `setup/support_log.py`의 `CODES`), 판 번호, 종료 코드, 고정 목록의 부품 이름·판만 들어 있다. 하위 프로그램이 찍은 글·예외 글·경로·파일 이름·주소·환경변수는 적지 않고 화면에만 보인다. 보내기 전에 열어 볼 수 있다.
+
+## 구조
+
+| 폴더 | 내용 |
+|---|---|
+| `paper-workspace/` | 웹 화면(Flask). 실행기를 하위 프로세스로만 부른다 |
+| `paper-pipeline/` | 실행기(`scripts/paper_run.py`), 지시문(`config/prompts/`), 스킬 |
+| `config/` | 위치(`paper_paths.py`)·설정(`paper_settings.py`)·운영체제 차이(`paper_os.py`)를 정하는 한 곳, 설정 예시 |
+| `setup/` | 설치·켜기 스크립트 |
+| `tools/` | 개발 도구: 개인 정보 검사(`privacy_scan.py`), 전환 전후 대조(`snapshot_check.py`) |
+| `.github/workflows/` | GitHub Actions 시험(Linux·Windows) |
+| `library/` | 내 자료: `papers` PDF, `results` 결과 노트(손으로 고치지 않음), `notes` 사람이 읽고 쓰는 사본, `records` 실행 기록, `web` 화면 상태·업로드, `config` 설정 |
+
+시험: 설치한 뒤 `cd paper-pipeline && ../.venv/bin/python -B -m unittest discover -s tests -t tests`, `cd paper-workspace && ../.venv/bin/python -B -m unittest discover -s tests`. 자료 폴더를 임시 폴더로 바꾸고 모델을 부르지 않는다. GitHub Actions(`.github/workflows/test.yml`)가 Linux·Windows에서 같은 시험을 돈다.
+
+개발할 때: AI 세션 규칙은 `AGENTS.md`(이 컴퓨터만의 규칙은 git 밖 `library/config/AGENTS.local.md`). 커밋·배포 전에 `.venv/bin/python tools/privacy_scan.py`로 개인 정보가 git에 들어가지 않았는지 본다(0건이어야 한다. 이 컴퓨터만의 낱말은 `library/config/privacy-terms.txt`에 한 줄씩). 배포 zip은 `tools/privacy_scan.py zip <파일.zip>`으로 보며, 맨 위에 폴더 하나만 있는 꼴(`git archive --format=zip --prefix=paper-study/`)만 받는다. 맨 위에 파일·폴더가 둘 이상인 zip(체크섬 파일·`__MACOSX` 동봉, 최상위 폴더 없음)은 검사 불완전(종료 2)으로 거절하니 그런 zip은 다시 만들어 검사한다.
+
+## 라이선스
+
+Copyright (C) 2026 paper-study 작성자 (paper-study authors). **AGPL-3.0-only**(`LICENSE` 전문, 표시는 `COPYRIGHT`). 보증이 없다. **받은 zip에 이 판의 소스가 모두 들어 있다**(빌드 없이 그대로 실행). 다시 나눠 줄 때는 이 폴더 전체를 `LICENSE`·`COPYRIGHT`·`THIRD_PARTY.md`와 함께 준다. 고친 판을 LAN으로 다른 사람에게 열면 그 사람에게 고친 소스를 받을 길을 알려 준다(13조). 다른 사람의 부품은 `THIRD_PARTY.md`.

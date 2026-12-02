@@ -1,0 +1,30 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["citekey", "compared_refs", "mismatches"],
+  "properties": {
+    "citekey": {"type": "string"},
+    "compared_refs": {"type": "array", "items": {"type": "string"}},
+    "mismatches": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "note_ref", "note_value", "verifier_ref", "verifier_value", "page", "evidence_quote", "reason"],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["value_mismatch", "condition_mismatch", "conclusion_mismatch", "not_in_source", "tag_misuse", "omitted_in_note"]
+          },
+          "note_ref": {"type": ["string", "null"]},
+          "note_value": {"type": ["string", "null"]},
+          "verifier_ref": {"type": ["string", "null"]},
+          "verifier_value": {"type": ["string", "null"]},
+          "page": {"type": ["integer", "null"]},
+          "evidence_quote": {"type": ["string", "null"]},
+          "reason": {"type": "string"}
+        }
+      }
+    }
+  }
+}

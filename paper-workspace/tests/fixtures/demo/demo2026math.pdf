@@ -1,0 +1,60 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+2 0 obj
+<< /Length 213 >>
+stream
+BT
+/F1 18 Tf
+72 720 Td
+24 TL
+([TEST FIXTURE] Demo paper for math rendering - page 1) Tj T*
+() Tj T*
+(We minimize the loss L = sum_i \(y_i - f\(x_i\)\)^2.) Tj T*
+(The answer correct rate \(ACR\) is 42.5%.) Tj T*
+ET
+endstream
+endobj
+3 0 obj
+<< /Type /Page /Parent 6 0 R /MediaBox [0 0 612 792] /Contents 2 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 160 >>
+stream
+BT
+/F1 18 Tf
+72 720 Td
+24 TL
+([TEST FIXTURE] page 2) Tj T*
+() Tj T*
+(Softmax: p_k = exp\(z_k\) / sum_j exp\(z_j\).) Tj T*
+(We repeat each run 5 times.) Tj T*
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 6 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+6 0 obj
+<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>
+endobj
+7 0 obj
+<< /Type /Catalog /Pages 6 0 R >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000015 00000 n 
+0000000085 00000 n 
+0000000349 00000 n 
+0000000475 00000 n 
+0000000686 00000 n 
+0000000812 00000 n 
+0000000875 00000 n 
+trailer
+<< /Size 8 /Root 7 0 R >>
+startxref
+924
+%%EOF
