@@ -330,8 +330,8 @@ class AskRunTests(unittest.TestCase):
         self.assertEqual(seen["files"], [])                              # 빈 작업 폴더(원문 파일 없음, 프롬프트는 stdin)
         for flag in ("--ephemeral", "--skip-git-repo-check"):
             self.assertIn(flag, a)
-        self.assertIn('model_reasoning_effort="low"', a)
-        self.assertIn('web_search="disabled"', a)
+        self.assertIn(pr.codex_opt("model_reasoning_effort", "low")[1], a)       # Windows codex.cmd에는 따옴표 없이(codex_opt)
+        self.assertIn(pr.codex_opt("web_search", "disabled")[1], a)
         self.assertEqual(a[a.index("project_root_markers=[]") - 1], "-c")   # 상위 AGENTS.md 탐색 차단
         disabled = [a[i + 1] for i, x in enumerate(a) if x == "--disable"]
         self.assertIn("shell_tool", disabled)

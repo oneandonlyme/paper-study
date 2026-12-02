@@ -25,6 +25,13 @@ def load(name):
     return mod
 
 
+class Console(io.StringIO):
+    """화면 대역. install.main은 Windows에서 화면을 UTF-8로 바꾼다(reconfigure)."""
+
+    def reconfigure(self, **kw):
+        pass
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="설치 시험 ")
@@ -73,7 +80,7 @@ class LogTests(Base):
         r = types.SimpleNamespace(returncode=1, stdout="", stderr=bad)
         for text, code in ((bad, "PIP_FAILED"), (bad + "\nNo matching distribution found", "PIP_NO_MATCH"), (bad + "\nTHESE PACKAGES DO NOT MATCH THE HASHES", "PIP_HASH")):
             r.stderr = text
-            with mock.patch.object(self.install, "run", return_value=r), mock.patch("sys.stderr", io.StringIO()) as err, mock.patch.object(self.install, "check_system"), \
+            with mock.patch.object(self.install, "run", return_value=r), mock.patch("sys.stderr", Console()) as err, mock.patch.object(self.install, "check_system"), \
                     mock.patch.object(self.install, "make_venv"), mock.patch("builtins.print", lambda *a, **k: err.write(" ".join(map(str, a)))):
                 self.assertEqual(self.install.main([]), 1)
             self.assertIn("FAKE_REVIEW_TOKEN", err.getvalue())                         # 화면에는 원문이 보인다

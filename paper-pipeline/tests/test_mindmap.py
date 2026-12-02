@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import time
+import unittest
 from pathlib import Path
 from unittest import mock
 
@@ -134,7 +135,7 @@ class TreeTest(TreeBase):
                 "t = mindmap.build_tree(open(sys.argv[2], encoding='utf-8').read());"
                 "sys.stdout.write(mindmap.canvas_text(t, paper_run.md_escape))")
         for seed in ("1", "12345"):
-            p = subprocess.run([sys.executable, "-c", code, str(SCRIPTS), str(note_file)], capture_output=True, text=True,
+            p = subprocess.run([sys.executable, "-X", "utf8", "-c", code, str(SCRIPTS), str(note_file)], capture_output=True, text=True, encoding="utf-8",
                                env={**os.environ, "PYTHONHASHSEED": seed}, timeout=60)
             self.assertEqual((p.returncode, p.stdout), (0, canvas), p.stderr)
 
@@ -276,7 +277,7 @@ class MindmapCliTest(TreeBase):
     def test_note_frontmatter_must_match_run(self):
         note = Path(self.out_["note"])
         text = note.read_text("utf-8").replace(f'source_run: "{self.rid}"', 'source_run: "20991231-000000-other-explain"')
-        note.write_text(text, encoding="utf-8")
+        note.write_bytes(text.encode("utf-8"))                                  # 바이트 그대로(Windows write_text는 줄 끝을 \r\n으로 바꿔 해시가 달라진다)
         st = self.state(self.rid)
         for f in st["output_files"]:
             if Path(f["path"]) == note:
@@ -317,6 +318,7 @@ class MindmapCliTest(TreeBase):
         code, r = self.main("mindmap-export", self.rid)
         self.assertEqual((code, r["action"]), (2, "refused"))
 
+    @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(signal, "SIGALRM"), "FIFO·SIGALRM은 POSIX에만 있다")
     def test_non_regular_file_at_name_is_not_read(self):
         """회귀(silent-failure 검토): 같은 이름이 폴더·FIFO면 읽지 않고 새 이름으로 쓴다(전에는 폴더면 failed, FIFO면 멈춤)."""
         (self.vault / f"{CK}-mindmap.canvas").mkdir()

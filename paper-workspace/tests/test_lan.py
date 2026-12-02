@@ -1,11 +1,13 @@
 """LAN 모드 시험. 실제 LAN IP에는 묶지 않는다(127.0.0.1 임시 포트와 Flask 시험 클라이언트만).
 비밀번호 해시는 기본값(N=2^17) 확인 1건 말고는 빠른 매개변수로 만든다(검증은 파일에 적힌 매개변수를 그대로 쓴다)."""
+import errno
 import io
 import json
 import logging
 import os
 import socket
 import stat
+import sys
 import threading
 import unicodedata
 import unittest
@@ -38,6 +40,9 @@ bridge100: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
 utun3: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1380
 \tinet 100.64.10.2 --> 100.64.10.2 netmask 0xffffffff
 """
+
+
+MAC_ONLY = unittest.skipUnless(sys.platform == "darwin", "LAN·Tailscale은 macOS 전용이다(다른 OS의 거절은 test_windows.ServerTests가 본다)")
 
 
 class Clock:
@@ -220,6 +225,7 @@ class PrepareTests(unittest.TestCase):
             lanmod.prepare(self.settings, PORT, None, self.addrs)
         self.assertIn("인터페이스에 없습니다", str(e.exception))
 
+    @MAC_ONLY
     def test_main_refuses_lan_mode_with_reason(self):
         err = io.StringIO()
         with mock.patch.object(srv, "default_settings", return_value=self.settings), \
@@ -733,13 +739,14 @@ class BindFailureTests(unittest.TestCase):
         self.assertIn(f"포트 {port}을(를) 열 수 없습니다(127.0.0.1)", text)
         self.assertIn("Address already in use", text)
 
+    @unittest.skipIf(os.name == "nt", "LAN은 macOS 전용이고 Windows 소켓 오류 글은 지역화된다")
     def test_lan_address_unavailable(self):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
         gate, _ = make_gate(lanmod.lan_dir(self.settings), ip="192.0.2.1", port=port)   # 이 컴퓨터에 없는 주소(TEST-NET-1)
         text = self.serve_fails(port, gate)
-        self.assertIn("Can't assign requested address", text)
+        self.assertIn(os.strerror(errno.EADDRNOTAVAIL), text)               # 운영체제의 이유 글(macOS Can't·Linux Cannot …)
         self.assertIn(f"포트 {port}을(를) 열 수 없습니다(127.0.0.1·192.0.2.1)", text)
         with socket.socket() as s:                                   # 먼저 연 127.0.0.1 소켓이 닫혔다
             self.assertNotEqual(s.connect_ex(("127.0.0.1", port)), 0)

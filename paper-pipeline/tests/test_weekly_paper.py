@@ -124,6 +124,11 @@ GOOD = {
 }
 
 
+def setUpModule():
+    if os.name == "nt":
+        raise unittest.SkipTest("주간 학습은 macOS·Linux 전용이다(weekly_paper.main이 Windows를 거절한다)")
+
+
 def make_pdf(path, n=3):
     doc = pymupdf.open()
     for i in range(n):

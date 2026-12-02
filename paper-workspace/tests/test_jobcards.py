@@ -146,7 +146,7 @@ WIDE = r"""
   if (!$("topGrid").getClientRects().length) $("genMore").click();
   all($("jobs"), "details").forEach((d) => { d.open = true; });
   const wrap = document.querySelector(".table-wrap"), table = document.querySelector("table.papers");
-  const over = () => ({ doc: document.documentElement.scrollWidth - innerWidth, wrap: wrap.scrollWidth - wrap.clientWidth, jobs: $("jobs").scrollWidth - $("jobs").clientWidth,
+  const over = () => ({ doc: document.documentElement.scrollWidth - document.documentElement.clientWidth /* 세로 스크롤 막대 폭은 빼고(Linux·Windows) */, wrap: wrap.scrollWidth - wrap.clientWidth, jobs: $("jobs").scrollWidth - $("jobs").clientWidth,
     cell: all($("rows"), "td").filter((t) => t.scrollWidth > t.clientWidth + 1).length, tight: table.classList.contains("tight") });
   const lines = () => all($("rows"), 'td[data-label="PDF"] .badge, td[data-label="해설"] .badge, td[data-label="번역"] .badge').filter((e) => e.getBoundingClientRect().height > 24).length;   // 짧은 배지가 두 줄이 되도록 열이 눌리지 않는다
   const type = async (v) => { $("q").value = v; $("q").dispatchEvent(new Event("input", { bubbles: true })); await sleep(100); return over(); };

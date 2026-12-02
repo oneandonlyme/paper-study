@@ -494,7 +494,7 @@ SCENES = r"""
   const look = () => ({ note: text($("jobsNote")), seen: $("jobsNote").checkVisibility(), state: text($("genState")), stateSeen: $("genState").checkVisibility() && inView($("genState")),
     clip: $("genState").scrollHeight > $("genState").clientHeight || $("genState").scrollWidth > $("genState").clientWidth, row: rows()["alpha2025"], jobs: text($("jobs")), errors: all($("jobs"), ".error-box").map(text),
     role: $("jobsNote").getAttribute("role"), above: $("jobsNote").compareDocumentPosition($("jobs")) & 4, img: all(document, "#jobsNote img, #jobs img").length, xss: window.__xss === undefined, title: all($("rows"), "[title*=작업]").length,
-    over: document.documentElement.scrollWidth - innerWidth, gen: Math.round(document.querySelector(".gen-more").getBoundingClientRect().height), top: Math.round($("papersTitle").getBoundingClientRect().top) });
+    over: document.documentElement.scrollWidth - document.documentElement.clientWidth /* 세로 스크롤 막대 폭은 빼고(Linux·Windows) */, gen: Math.round(document.querySelector(".gen-more").getBoundingClientRect().height), top: Math.round($("papersTitle").getBoundingClientRect().top) });
   scenes["__SCENE__"]();
   await import("__MODULE__");
   await sleep(300);

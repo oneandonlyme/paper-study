@@ -14,7 +14,7 @@ import helpers
 from app import lan as lanmod
 from app import server as srv
 from app.server import create_app, make_server
-from test_lan import FAST, LAN_IP, PORT, PW, IFCONFIG as LAN_IFCONFIG, NoRedirect, make_gate
+from test_lan import FAST, LAN_IP, MAC_ONLY, PORT, PW, IFCONFIG as LAN_IFCONFIG, NoRedirect, make_gate
 
 TS_IP, PEER = "100.64.10.2", "100.101.102.103"
 LAN_ADDRS = [("lo0", "127.0.0.1"), ("en1", LAN_IP)]
@@ -163,6 +163,7 @@ class StartTests(unittest.TestCase):
         made, _, _ = self.serve(self.gate(TS_ADDRS + [("utun9", "100.99.1.1")]))          # 여럿이어도 설정한 주소만
         self.assertEqual([(d.host, d.listener) for d in made][2:], [(TS_IP, "tailscale")])
 
+    @MAC_ONLY                                                                   # IP_BOUND_IF(macOS)로 lo0에 묶는다
     def test_tailscale_bind_failure_keeps_lan(self):
         real = srv.make_server
 
@@ -198,6 +199,7 @@ class StartTests(unittest.TestCase):
         made, _, _ = self.serve(self.gate(), make)
         self.assertTrue(all(d.ran and d.closed for d in made) and made[1].stopped)
 
+    @MAC_ONLY
     def test_main_without_lan_never_looks_for_tailscale(self):
         with mock.patch.object(srv, "default_settings", return_value=self.settings), \
                 mock.patch.object(lanmod, "list_ipv4", return_value=TS_ADDRS) as listed, \
@@ -219,6 +221,7 @@ class StartTests(unittest.TestCase):
         self.assertEqual([(d.host, d.listener) for d in made], [("127.0.0.1", "local"), (LAN_IP, "lan")])
         self.assertIn("설정과 달라 LAN만 열었습니다", text)
 
+    @MAC_ONLY
     def test_broken_config_file_stops_with_reason(self):
         (self.dir / "config.json").write_text('{"tailscale_ip": 5}', encoding="utf-8")
         err = io.StringIO()
@@ -229,6 +232,7 @@ class StartTests(unittest.TestCase):
         serve.assert_not_called()
         self.assertIn("LAN 설정 파일 형식", err.getvalue())
 
+    @MAC_ONLY
     def test_tailscale_socket_is_bound_to_its_interface(self):
         def app(environ, start_response):
             raise AssertionError("요청 없음")
@@ -433,6 +437,7 @@ class GuardTests(unittest.TestCase):
         self.assertEqual((h["lan"], h["tailscale_url"], h["via_tailscale"]), (False, None, False))
 
 
+@MAC_ONLY
 class RealSocketTests(unittest.TestCase):
     """실제 HTTP. 127.0.0.1 임시 포트에 tailscale 표시 서버를 띄운다(접속자는 loopback이므로 원래는 전부 403)."""
 

@@ -36,6 +36,11 @@ def windows(*trusted, **extra):
         yield
 
 
+def not_windows():
+    """이 안에서는 paper_os가 Windows가 아니라고 여긴다(macOS·Linux 갈래를 Windows에서도 본다)."""
+    return mock.patch.object(po, "IS_WINDOWS", False)
+
+
 class FakeKernel:
     """kernel32 대역. procs: Job 안에 살아 있는 번호. stuck: 끝내도 남는 번호."""
 
@@ -208,7 +213,8 @@ class WindowsFileTests(Base):
 
     def test_unreadable_place_counts_as_link(self):
         with mock.patch.object(os, "lstat", side_effect=PermissionError(13, "x")):
-            self.assertFalse(po.is_link("a"))
+            with not_windows():
+                self.assertFalse(po.is_link("a"))
             with windows():
                 self.assertTrue(po.is_link("a"))
         with windows(), mock.patch.object(os, "lstat", side_effect=FileNotFoundError(2, "x")):
@@ -384,7 +390,8 @@ class WindowsHandleTests(Base):
 
 class WindowsNameTests(Base):
     def test_names(self):
-        self.assertIsNone(po.name_problem("x" * 500))                                # Windows가 아니면 보지 않는다
+        with not_windows():
+            self.assertIsNone(po.name_problem("x" * 500))                            # Windows가 아니면 보지 않는다
         with windows():
             for ok in ("hong2026early", "홍길동2026", "a" * 50, "a.b-c_d"):
                 self.assertIsNone(po.name_problem(ok), ok)
@@ -456,10 +463,11 @@ class Stage1AuditTests(Base):
                 with self.assertRaises(pr.StageError) as cm:
                     go(bad)
                 self.assertEqual(cm.exception.code, "independence")
-        with self.assertRaisesRegex(RuntimeError, "통과"):
-            go("/bin/zsh -lc 'cat pages.txt | head'")
-        with self.assertRaises(pr.StageError):
-            go("cat ~/x")
+        with not_windows():
+            with self.assertRaisesRegex(RuntimeError, "통과"):
+                go("/bin/zsh -lc 'cat pages.txt | head'")
+            with self.assertRaises(pr.StageError):
+                go("cat ~/x")
 
     def test_windows_prompt_tells_the_allowed_form(self):
         with windows():
@@ -634,7 +642,8 @@ class CallErrorTests(unittest.TestCase):
         self.assertEqual([c["cwd"] for c in r["commands"]], ["C:\\Users\\홍 길동\\work", "C:\\w"])
         self.assertEqual((r["tokens_used"], r["header"]["model"]), ("1,234", "m"))
         odd = "exec\n뭔가 다른 모양\n"
-        self.assertEqual(pr.codex_commands(odd), [])
+        with not_windows():
+            self.assertEqual(pr.codex_commands(odd), [])
         with windows():                                                                 # 알아보지 못하면 폴더를 모르는 명령으로 남겨 검사에 걸리게
             self.assertEqual(pr.codex_commands(odd), [{"command": "(알아보지 못한 명령)", "cwd": ""}])
 

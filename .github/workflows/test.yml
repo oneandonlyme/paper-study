@@ -36,11 +36,20 @@ jobs:
       - name: Python 위치
         run: |
           if [ "$RUNNER_OS" = Windows ]; then echo "PY=$PWD/.venv/Scripts/python.exe" >> "$GITHUB_ENV"; else echo "PY=$PWD/.venv/bin/python" >> "$GITHUB_ENV"; fi
+      # 앞 묶음이 실패해도 뒤 묶음·검사를 돈다(!cancelled). 출력은 러너 임시 폴더에도 남겨 마지막에 실패 목록만 모은다(bash는 -o pipefail이라 tee가 종료 코드를 가리지 않는다).
       - name: 시험 paper-pipeline
         working-directory: paper-pipeline
-        run: '"$PY" -B -m unittest discover -s tests -t tests'
+        run: '"$PY" -B -m unittest discover -s tests -t tests 2>&1 | tee "$RUNNER_TEMP/paper-pipeline.log"'
       - name: 시험 paper-workspace
+        if: ${{ !cancelled() }}
         working-directory: paper-workspace
-        run: '"$PY" -B -m unittest discover -s tests'
+        run: '"$PY" -B -m unittest discover -s tests 2>&1 | tee "$RUNNER_TEMP/paper-workspace.log"'
       - name: 개인 정보 검사(일반 꼴)
+        if: ${{ !cancelled() }}
         run: '"$PY" -B tools/privacy_scan.py --no-personal'
+      - name: 실패 목록(실행 요약에도 적는다)
+        if: ${{ failure() }}
+        run: |
+          for f in paper-pipeline paper-workspace; do
+            echo "### $RUNNER_OS $f"; grep -E "^(FAIL|ERROR): |^Ran |^FAILED \(|^OK" "$RUNNER_TEMP/$f.log" 2>/dev/null || echo "(돌지 않음)"
+          done | tee -a "$GITHUB_STEP_SUMMARY"

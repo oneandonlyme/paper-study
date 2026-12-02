@@ -144,9 +144,10 @@ class NoteTests(Tmp):
         f.symlink_to(real)
         self.assertEqual(self.code(), "link")
         f.unlink()
-        os.mkfifo(f)
-        self.assertEqual(self.code(), "link")                                          # 멈추지 않고 거절
-        f.unlink()
+        if hasattr(os, "mkfifo"):                                                      # FIFO는 POSIX에만 있다
+            os.mkfifo(f)
+            self.assertEqual(self.code(), "link")                                      # 멈추지 않고 거절
+            f.unlink()
         self.assertEqual(self.code(), "missing")
         f.write_bytes(b"x" * (rn.NOTE_MAX_BYTES + 1))
         self.assertEqual(self.code(), "too_large")
