@@ -4,7 +4,6 @@
 import json
 import os
 import re
-import signal
 import tempfile
 import unittest
 from dataclasses import replace
@@ -21,7 +20,7 @@ from app.jobs import JobError
 from app.readmarks import ReadMarks
 from app.server import create_app
 from test_ideas import alive, wait_for
-from test_layout import STATIC, find_chrome, run_outer
+from test_layout import STATIC, find_chrome, run_outer, scene_module
 from test_reading import CK, CK2, SHA
 
 BASE = "http://127.0.0.1:8765"
@@ -260,7 +259,7 @@ class LimitTests(Base):
         b = self.run_op(again=True)
         self.assertNotEqual(b["id"], a["id"])
         (self.env.pipeline / "config" / "prompts").mkdir(parents=True)
-        (self.env.pipeline / "config" / "prompts" / "reading.md").write_text("새 지시문")
+        (self.env.pipeline / "config" / "prompts" / "reading.md").write_text("새 지시문", encoding="utf-8")
         self.assertIn("id", self.run_op())                                                            # 지시문이 바뀌면 같은 입력이 아니다
         self.assertEqual(len(self.model_calls()), 4)
         self.mode("CRASH")
@@ -294,7 +293,7 @@ class LimitTests(Base):
         kids_file = self.env.pipeline / "fake-kids.txt"
         self.assertTrue(wait_for(lambda: kids_file.exists() and len(kids_file.read_text().split()) == 2))
         kids = [int(x) for x in kids_file.read_text().split()]
-        self.addCleanup(lambda: [os.kill(k, signal.SIGKILL) for k in kids if alive(k)])
+        self.addCleanup(lambda: [os.kill(k, helpers.KILL) for k in kids if alive(k)])
         saved = self.runner.store.load(s["id"])
         self.assertEqual((saved["status"], saved["counted"], saved["kind"], self.runner.status()["current"]["kind"]), ("pending", True, "gaps", "gaps"))
         for go in (lambda: self.runner.start([CK]), lambda: readideas.start(self.runner, "gaps", {"citekeys": [CK], "notes": [SHA], "send": []})):
@@ -322,8 +321,8 @@ class LimitTests(Base):
     def test_record_folder_is_private_and_unsaved_reservation_leaves_nothing(self):
         rec = self.run_op()
         for name in ("request.json", "idea.json"):
-            self.assertEqual((self.runner.store.dir(rec["id"]) / name).stat().st_mode & 0o777, 0o600)
-        self.assertEqual((self.runner.store.dir(rec["id"]) / "cli").stat().st_mode & 0o777, 0o700)      # 프롬프트 사본
+            helpers.assert_mode(self, self.runner.store.dir(rec["id"]) / name, 0o600)
+        helpers.assert_mode(self, self.runner.store.dir(rec["id"]) / "cli", 0o700)                        # 프롬프트 사본
         with mock.patch.object(self.runner.store, "save", side_effect=JobError("디스크", 500)):
             with self.assertRaises(JobError):
                 self.run_op(again=True)
@@ -496,7 +495,7 @@ window.fetch = async (url, opt) => {
   if (url.startsWith("/api/ideas/")) return j(url.endsWith(IDEAS.id) ? IDEAS : GAPS);
   api.other.push(url); return j({ error: "없음" }, 404);
 };
-const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const $ = (id) => document.getElementById(id), sleep = (ms) => (window.__mark?.("sleep " + ms), new Promise((r) => setTimeout(r, ms)));
 const txt = (e) => e ? e.textContent.replace(/\s+/g, " ").trim() : null, all = (sel, root = document) => [...root.querySelectorAll(sel)];
 const pick = (ck) => all("#reads label").find((l) => l.dataset.ck === ck).querySelector("input").click();
 const dim = (k) => all(`.rd-dim[data-dim="${k}"] .rd-cell`).map((c) => txt(c));
@@ -603,16 +602,10 @@ def run_page(scene, sizes):
     with tempfile.TemporaryDirectory(prefix="pw-reading-", ignore_cleanup_errors=True) as tmp:
         tmp = Path(tmp)
         page = re.sub(r"<script\b[^>]*>.*?</script>\s*", "", (STATIC / "reading.html").read_text("utf-8"), flags=re.S).replace('"/static/', f'"{STATIC.as_uri()}/')
-        body = ('<script type="module">const out = {vp: [innerWidth, innerHeight]}; history.replaceState = () => {}; addEventListener("error", (e) => { out.error = e.message; });'
-                'addEventListener("unhandledrejection", (e) => { out.error = String(e.reason && e.reason.stack || e.reason); });\ntry {' + scene.replace("__MODULE__", (STATIC / "js" / "reading.js").as_uri())
-                + '} catch (e) { out.error = String(e && e.stack || e); }\nparent.postMessage(JSON.stringify(out), "*");</script>')
+        body = scene_module(scene, " history.replaceState = () => {};").replace("__MODULE__", (STATIC / "js" / "reading.js").as_uri())
         (tmp / "page.html").write_text(page.replace("</body>", PAGE.replace("__EVIL__", json.dumps(EVIL).replace("</", "<\\/")) + body + "</body>"), "utf-8")
         for size in sizes:                                                    # 초점이 iframe끼리 옮겨 다니지 않게 크기마다 따로
-            for k in range(8):
-                got = run_outer(find_chrome(), tmp, ("--allow-file-access-from-files", "--virtual-time-budget=90000", f"--user-data-dir={tmp / f'profile{k}'}"), [size])
-                if got:
-                    break
-            res |= got
+            res |= run_outer(find_chrome(), tmp, sizes=[size])
     return list(res.values())
 
 

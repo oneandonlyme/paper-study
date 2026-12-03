@@ -3,7 +3,7 @@
     python tools/privacy_scan.py [tree] [--rev REV] [--no-personal]   추적 파일 전체(기본: 작업 트리의 추적 파일, --rev면 그 커밋의 트리)
     python tools/privacy_scan.py commits <범위>                         커밋의 작성자·커미터·메시지(예: dist, main..dist)
     python tools/privacy_scan.py zip <파일.zip>                          zip 안의 이름·주석·내용(맨 위에 폴더 하나만 있는 꼴만)
-  종료 코드 0 = 0건, 1 = 찾음, 2 = 실행 오류(개인 낱말 출처를 읽지 못함·낱말 0개·검사한 커밋 0개·맨 위가 폴더 하나가 아닌 zip 포함: 거짓 "0건"을 내지 않는다).
+  종료 코드 0 = 0건, 1 = 찾음, 2 = 실행 오류(개인 낱말 출처를 읽지 못함·낱말 0개·검사한 파일·커밋 0개·맨 위가 폴더 하나가 아닌 zip·예기치 않은 오류 포함: 거짓 "0건"을 내지 않는다).
   찾은 글은 가려서 찍는다(앞 2자 + 글자 수). 원문을 화면·기록에 남기지 않는다.
 
 찾는 것
@@ -322,12 +322,15 @@ def main(argv=None):
     for v in (args.target, args.rev):
         if v and v.startswith("-"):
             ap.error(f"범위·커밋·파일이 -로 시작한다: {v}")
-    terms, notes = ({}, []) if args.no_personal else personal_terms(library_path())
-    if not args.no_personal and not terms:
-        notes.append("개인 낱말이 0개다(자료 폴더를 확인한다. 일반 꼴만 보려면 --no-personal)")
-    try:
+    try:                                                     # 개인 낱말 만들기(형식이 틀린 설정 등)부터 같은 실행 오류 경계 안
+        terms, notes = ({}, []) if args.no_personal else personal_terms(library_path())
+        if not args.no_personal and not terms:
+            notes.append("개인 낱말이 0개다(자료 폴더를 확인한다. 일반 꼴만 보려면 --no-personal)")
         if args.what == "tree":
-            found = scan_files(tracked(args.rev), terms)
+            files = tracked(args.rev)
+            if not files:
+                raise SystemExit("검사 불완전: 추적 파일이 0개다(git 저장소인지, 체크아웃이 되었는지 본다)")
+            found = scan_files(files, terms)
         elif args.what == "commits":
             found = scan_commits(args.target or "HEAD", terms)
         else:
@@ -336,6 +339,9 @@ def main(argv=None):
         if isinstance(e.code, int):
             raise
         print(f"실행 오류: {e.code}", file=sys.stderr)
+        return 2
+    except Exception as e:                                   # 예기치 않은 오류도 '찾음'(1)과 섞이지 않게. 글은 찍지 않는다(파일 내용이 들 수 있다)
+        print(f"실행 오류: {type(e).__name__}", file=sys.stderr)
         return 2
     for n in notes:
         print(f"주의: {n}", file=sys.stderr)
@@ -349,4 +355,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    for s in (sys.stdout, sys.stderr):                     # Windows 파이프는 cp1252 등이라 한국어 결과 줄에서 멈췄다(종료 1이 '찾음'과 섞임)
+        s.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.exit(main())

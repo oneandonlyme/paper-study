@@ -5,6 +5,7 @@ import json
 import os
 import re
 import stat
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,9 +25,21 @@ case "$1 $2" in
   *) echo "모델을 부르는 인자: $@" >&2; exit 9;;
 esac
 """
+FAKE_PY = """import sys
+a = sys.argv[1:]
+open({log!r}, "a", encoding="utf-8").write(" ".join(a) + "\\n")
+if a[:1] == ["--version"]:
+    print({version!r})
+elif a[:2] in (["auth", "status"], ["login", "status"]):
+    sys.exit({login})
+elif a[:1] == ["--help"] or a[:2] == ["exec", "--help"]:
+    print(open({help!r}, encoding="utf-8").read())
+else:
+    print("모델을 부르는 인자: " + " ".join(a), file=sys.stderr)
+    sys.exit(9)
+"""                                                  # Windows: 같은 가짜를 .cmd(npm으로 설치한 claude.cmd 꼴)가 부른다
 
 
-@unittest.skipIf(os.name == "nt", "셸 스크립트로 만든 가짜 CLI")
 class DoctorTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="점검 시험 ")
@@ -37,6 +50,13 @@ class DoctorTests(unittest.TestCase):
     def fake(self, name, version, login=0, options=None):
         help_file = self.dir / f"{name}-help.txt"
         help_file.write_text("\n".join(f"  {o}, 설명" for o in (doctor.OPTIONS[name] if options is None else options)), encoding="utf-8")
+        if os.name == "nt":
+            if not sys.executable.isascii():
+                self.skipTest("Python 경로에 ASCII 밖 글자가 있어 .cmd 가짜를 만들 수 없음")
+            (self.dir / f"{name}.py").write_text(FAKE_PY.format(log=str(self.log), version=version, login=login, help=str(help_file)), encoding="utf-8")
+            exe = self.dir / f"{name}.cmd"                              # 글자는 ASCII만(cmd.exe는 .cmd를 OEM 코드 페이지로 읽는다). 폴더는 %~dp0
+            exe.write_bytes(f'@"{sys.executable}" "%~dp0{name}.py" %*\r\n'.encode("ascii"))
+            return str(exe)
         exe = self.dir / name
         exe.write_text(FAKE.format(log=self.log, version=version, login=login, help=help_file), encoding="utf-8")
         exe.chmod(exe.stat().st_mode | stat.S_IXUSR)

@@ -4,13 +4,13 @@ paper-pipeline 대역(stub paper_run.py)은 임시 폴더에 둔다. 진짜 pape
 import io
 import json
 import os
-import signal
 import subprocess
 import sys
 import textwrap
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import helpers
 from app import catalog, citekeys, proctree
@@ -98,7 +98,7 @@ class StubEnv(unittest.TestCase):
         for f in self.env.pipeline.glob("*.pids"):                   # 실패해도 남은 프로세스를 정리한다
             for pid in json.loads(f.read_text()).values():
                 try:
-                    os.kill(pid, signal.SIGKILL)
+                    os.kill(pid, helpers.KILL)
                 except OSError:
                     pass
         self.env.cleanup()
@@ -113,6 +113,7 @@ class CancelTreeTests(StubEnv):
     """취소하면 paper_run 하위 프로세스 트리(그룹 안 손자, SIGTERM 무시 손자, setsid로 빠져나간 자식 포함)가 모두 끝나고
     run은 interrupted, 작업은 cancelled로 남으며 다음 작업은 정상 실행된다. 실제 프로세스로 시험한다."""
 
+    @unittest.skipIf(os.name == "nt", "프로세스 그룹·setsid(POSIX). Windows는 아래 Job 시험")
     def test_cancel_running_kills_whole_tree_then_next_job_runs(self):
         self.env.add_pdf("slow2026tree")
         self.env.add_pdf("fast2026ok")
@@ -139,6 +140,44 @@ class CancelTreeTests(StubEnv):
         nxt = m.submit_citekey("fast2026ok")                              # 다음 작업은 정상
         self.assertTrue(helpers.wait_for(lambda: m.get(nxt["id"])["status"] not in ("queued", "running"), timeout=30))
         self.assertEqual(m.get(nxt["id"])["status"], "passed")
+
+    @unittest.skipUnless(os.name == "nt", "Windows: paper_run을 Job에 넣어 트리 전체를 끝낸다")
+    def test_windows_cancel_ends_the_job_tree_then_next_job_runs(self):
+        self.env.add_pdf("slow2026tree")
+        self.env.add_pdf("fast2026ok")
+        m = self.manager()
+        job = m.submit_citekey("slow2026tree")
+        pids_file = self.env.pipeline / "slow2026tree.pids"
+        self.assertTrue(helpers.wait_for(pids_file.exists, timeout=20))
+        pids = {k: v for k, v in json.loads(pids_file.read_text()).items() if k != "c3"}     # c3(os.setsid)은 POSIX에서만 산다
+        self.assertTrue(all(helpers.win_alive(p) for p in pids.values()), pids)
+        m.cancel(job["id"])
+        self.assertTrue(helpers.wait_for(lambda: m.get(job["id"])["status"] == "cancelled", timeout=60))
+        self.assertEqual(m.get(job["id"])["processes"]["remaining"], [])
+        self.assertTrue(helpers.wait_for(lambda: not any(helpers.win_alive(p) for p in pids.values()), timeout=10),
+                        {k: helpers.win_alive(p) for k, p in pids.items()})
+        self.assertIsNone(m.hold)
+        nxt = m.submit_citekey("fast2026ok")
+        self.assertTrue(helpers.wait_for(lambda: m.get(nxt["id"])["status"] not in ("queued", "running"), timeout=30))
+        self.assertEqual(m.get(nxt["id"])["status"], "passed")
+
+    @unittest.skipIf(os.name == "nt", "POSIX 자손 정리(proctree.reap). Windows는 Job이 끝낸다")
+    def test_reap_error_after_leader_ended_holds_next_job(self):
+        """실제 프로세스: 리더는 SIGTERM으로 끝났는데 자손 정리(reap)가 예외를 내면, 자손이 남은 채 다음 작업이 돌면 안 된다(Codex 검토 5 M1)."""
+        self.env.add_pdf("slow2026tree")
+        self.env.add_pdf("fast2026ok")
+        m = self.manager()
+        m.hold_interval = 0.1
+        job = m.submit_citekey("slow2026tree")
+        nxt = m.submit_citekey("fast2026ok")
+        self.assertTrue(helpers.wait_for((self.env.pipeline / "slow2026tree.pids").exists, timeout=20))
+        with mock.patch.object(proctree, "reap", side_effect=OSError("reap 실패")):
+            m.cancel(job["id"])
+            self.assertTrue(helpers.wait_for(lambda: m.get(job["id"])["status"] not in ("queued", "running"), timeout=60))
+        time.sleep(1.0)
+        self.assertEqual(m.get(nxt["id"])["status"], "queued")
+        self.assertFalse((m.hold or {}).get("auto_release", True))
+        self.assertIn("reap 실패", m.get(job["id"])["processes"]["error"])      # 남은 자손은 tearDown이 .pids로 정리한다
 
     def test_cancel_finished_job_rejected(self):
         self.env.add_pdf("fast2026ok")
@@ -173,6 +212,7 @@ class FakeCancelTests(JobTestBase):
         self.assertIn("노트 폴더 내보냄", j["message"])
 
 
+@unittest.skipIf(os.name == "nt", "ps·프로세스 그룹(POSIX). Windows는 Job이 자손을 센다(test_windows)")
 class ProcTreeTests(unittest.TestCase):
     def test_never_targets_self_or_own_group(self):
         me = os.getpid()

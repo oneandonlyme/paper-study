@@ -39,7 +39,7 @@
 <p>논문 PDF를 올리면 <b>내 컴퓨터에서, 내 Claude 계정으로</b> 한국어 해설·번역·질문 답을 만들어 주는 프로그램입니다.</p>
 
 <div class="box warn">
-  <p><b>먼저 알아 두세요.</b> 이것은 <b>Windows에서 실행해 보지 않은 첫 배포본</b>입니다. 만든 쪽에서는 macOS에서만 설치하고 실행해 봤습니다. 중간에 막힐 수 있고, 막히면 <a href="#stuck">막혔을 때</a>를 보고 기록 파일 하나를 보낸 사람에게 보내 주세요. 실패해도 컴퓨터의 다른 프로그램이나 설정은 바꾸지 않고, 다시 실행해도 내 자료를 지우지 않습니다.</p>
+  <p><b>먼저 알아 두세요.</b> GitHub Actions에서 Windows·Linux 자동 시험(가짜 AI)을 통과했습니다. 실제 Claude·Codex 호출과 설치 파일 실행은 각자 컴퓨터에서 처음 확인됩니다. 중간에 막힐 수 있고, 막히면 <a href="#stuck">막혔을 때</a>를 봅니다. 개인 프로젝트라 질문·기능 요청에 답하지 않습니다. 보안 결함은 <code>SECURITY.md</code>를 봅니다. 실패해도 컴퓨터의 다른 프로그램이나 설정은 바꾸지 않고, 다시 실행해도 내 자료를 지우지 않습니다.</p>
 </div>
 
 <div class="box warn">
@@ -47,7 +47,7 @@
 </div>
 
 <nav aria-label="차례">
-  <a href="#ready">1. 준비물</a><a href="#file">2. 받은 파일 확인</a><a href="#unzip">3. 압축 풀기</a><a href="#python">4. Python</a><a href="#claude">5. Claude Code</a><a href="#install">6. 설치</a><a href="#start">7. 켜기</a><a href="#first">8. 첫 논문</a><a href="#off">9. 끄기·다시 켜기·지우기</a><a href="#stuck">10. 막혔을 때</a><a href="#must">11. 꼭 알 것</a><a href="#more">12. 더 쓰기(선택)</a><a href="#words">낱말 풀이</a>
+  <a href="#ready">1. 준비물</a><a href="#file">2. 받기·파일 확인</a><a href="#unzip">3. 압축 풀기</a><a href="#python">4. Python</a><a href="#claude">5. Claude Code</a><a href="#install">6. 설치</a><a href="#start">7. 켜기</a><a href="#first">8. 첫 논문</a><a href="#off">9. 끄기·다시 켜기·지우기</a><a href="#stuck">10. 막혔을 때</a><a href="#must">11. 꼭 알 것</a><a href="#more">12. 더 쓰기(선택)</a><a href="#words">낱말 풀이</a>
 </nav>
 
 <h2 id="ready">1. 준비물</h2>
@@ -59,21 +59,26 @@
 </ul>
 <p>관리자 권한은 필요하지 않게 만들었습니다. 다만 컴퓨터에 Microsoft의 "Visual C++ 재배포 패키지"가 없으면 그것을 설치할 때 관리자 확인이 나올 수 있습니다(<a href="#stuck">막혔을 때</a> 표).</p>
 
-<h2 id="file">2. 받은 파일 확인</h2>
-<p>이 파일에는 전자 서명이 없습니다. 그래서 Windows나 브라우저가 경고를 보일 수 있습니다(정확한 문구는 확인하지 못했습니다). 진행하기 전에 <b>꼭 두 가지를 확인</b>하세요.</p>
+<h2 id="file">2. 받기·파일 확인</h2>
+<p>GitHub 저장소 페이지에서 받습니다: <b>Releases</b>의 최신 zip, 또는 <b>Code → Download ZIP</b>. 다른 곳에서 건네받은 파일은 쓰지 않습니다.</p>
+<p>이 파일에는 전자 서명이 없습니다. 그래서 Windows나 브라우저가 경고를 보일 수 있습니다(정확한 문구는 확인하지 못했습니다). Releases에서 받았으면 진행하기 전에 <b>파일 지문(SHA-256)을 꼭 확인</b>하세요. (Code → Download ZIP에는 비교할 값이 없습니다.)</p>
 <ol class="steps">
-  <li><b>보낸 사람에게 직접 물어봅니다.</b> 이메일 주소만 믿지 말고 전화나 메신저로 "이 파일 보낸 것 맞나요?" 하고 확인합니다.</li>
-  <li><b>파일 지문(SHA-256)을 비교합니다.</b> zip 파일이 있는 폴더를 열고, 폴더 위쪽 주소 칸을 눌러 <code>cmd</code>를 입력하고 Enter를 누릅니다. 검은 창이 열리면 아래를 입력하고 Enter를 누릅니다(파일 이름은 받은 이름으로 바꿉니다).
-    <pre><code>certutil -hashfile paper-study-날짜.zip SHA256</code></pre>
-    나온 긴 글자가 이메일(또는 전화)로 받은 SHA-256과 <b>모두 같아야</b> 합니다.</li>
+  <li><b>파일 지문(SHA-256)을 비교합니다.</b>
+    <ol>
+      <li>키보드의 <kbd>Windows</kbd> 키를 누르고 <code>cmd</code>를 입력한 뒤, 목록에 나온 <b>명령 프롬프트</b>를 누릅니다. 검은 창이 열립니다. (zip이 있는 폴더의 주소 칸에서 여는 방법은 쓰지 않습니다. 그 폴더에 같은 이름의 다른 파일이 있으면 그것이 실행될 수 있습니다.)</li>
+      <li>zip을 <b>다운로드</b> 폴더에 받았으면 아래 한 줄을 복사해 검은 창에 붙여 넣고(마우스 오른쪽 단추), <code>받은-파일-이름</code>을 실제 파일 이름으로 바꾼 뒤 Enter를 누릅니다.
+        <pre><code>"%SystemRoot%\System32\certutil.exe" -hashfile "%USERPROFILE%\Downloads\받은-파일-이름.zip" SHA256</code></pre></li>
+      <li>다른 폴더에 받았으면 <code>"%SystemRoot%\System32\certutil.exe" -hashfile </code>까지 붙여 넣고, zip 파일을 마우스로 검은 창에 끌어다 놓은 뒤(파일 위치가 들어갑니다) 한 칸 띄우고 <code>SHA256</code>을 쓰고 Enter를 누릅니다.</li>
+      <li>나온 긴 글자가 <b>Release 설명에 적힌 SHA-256</b>과 <b>모두 같아야</b> 합니다.</li>
+    </ol></li>
 </ol>
-<div class="box warn"><p>하나라도 다르거나 확인할 수 없으면 <b>열지 말고 지운 뒤</b> 보낸 사람에게 알리세요. 백신이나 Windows의 보호 기능을 끄지 마세요.</p></div>
+<div class="box warn"><p>하나라도 다르거나 확인할 수 없으면 <b>열지 말고 지운 뒤</b> GitHub 저장소 페이지에서 다시 받으세요. 백신이나 Windows의 보호 기능을 끄지 마세요.</p></div>
 
 <h2 id="unzip">3. 압축 풀기</h2>
 <ol class="steps">
   <li>zip 파일을 마우스 오른쪽 단추로 눌러 <b>압축을 모두 풉니다</b>. (zip을 연 채로 안의 파일을 실행하면 안 됩니다.)</li>
   <li>파일 탐색기의 주소 칸에 <code>%USERPROFILE%</code>를 입력하고 Enter를 누릅니다. 내 사용자 폴더가 열립니다(예: <code>C:\Users\홍길동</code>).</li>
-  <li>풀린 폴더 <code>paper-study</code>를 이 폴더 안으로 옮깁니다. 결과는 <code>C:\Users\홍길동\paper-study</code>처럼 됩니다.</li>
+  <li>풀린 폴더(<code>install.bat</code>이 바로 보이는 폴더)의 이름을 <code>paper-study</code>로 바꿔 이 폴더 안으로 옮깁니다. 결과는 <code>C:\Users\홍길동\paper-study</code>처럼 됩니다.</li>
 </ol>
 <p class="sub">OneDrive 폴더 안(동기화되는 바탕 화면·문서 포함)이나 다른 드라이브에는 설치되지 않습니다. 설치 프로그램이 알려 주고 멈춥니다.</p>
 
@@ -94,9 +99,11 @@
     <pre><code>irm https://claude.ai/install.ps1 | iex</code></pre></li>
   <li>끝나면 PowerShell 창을 <b>닫고 새로</b> 엽니다.</li>
   <li><code>claude --version</code>을 입력하고 Enter를 누릅니다. 번호가 나오면 설치된 것입니다.</li>
-  <li><code>claude</code>를 입력하고 Enter를 누릅니다. 안내에 따라 브라우저에서 <b>내 유료 계정으로 로그인</b>합니다.</li>
+  <li><code>claude</code>를 입력하고 Enter를 누릅니다. 안내에 따라 브라우저의 Anthropic 로그인 화면에서 <b>내 계정으로 직접 로그인</b>합니다. (원하면 Claude Console의 API 키로 로그인해도 됩니다.)</li>
   <li>로그인이 끝나면 PowerShell 창을 닫습니다.</li>
 </ol>
+
+<p>이 프로그램은 로그인 정보나 토큰을 읽거나 저장하거나 전달하지 않고, 설치된 Claude Code를 수정하지 않고 그대로 부릅니다. Codex를 쓰면 OpenAI의 로그인 화면에서 직접 로그인합니다. Claude Code를 부르는 이런 프로그램에 구독 계정을 쓰는 것을 Anthropic이 명시적으로 허용한다고 확인한 것은 아닙니다(회색지대). 각 서비스의 약관과 사용 한도는 직접 확인하세요: <a href="https://code.claude.com/docs/en/legal-and-compliance">https://code.claude.com/docs/en/legal-and-compliance</a> (확인일 2026.12.03.)</p>
 
 <h2 id="install">6. 설치</h2>
 <ol class="steps">
@@ -147,6 +154,7 @@
   <tr><td>사용자 폴더 안으로 옮긴 뒤 / OneDrive 안에 있습니다 / 경로가 너무 깁니다</td><td>3번처럼 <code>C:\Users\내이름\paper-study</code>로 옮기고 다시 실행합니다.</td></tr>
   <tr><td>부품을 받지 못했습니다</td><td>인터넷을 확인하고 다시 실행합니다. 회사·학교 망이면 막혀 있을 수 있습니다.</td></tr>
   <tr><td>링크(바로 가기 폴더·정션)라 쓰지 않습니다</td><td>그 줄에 나온 폴더나 파일이 다른 곳을 가리키는 바로 가기 폴더입니다. 진짜 폴더로 바꾸거나, 새 폴더에 압축을 다시 풀고 설치합니다.</td></tr>
+  <tr><td>열어 볼 수 없는 폴더가 있어 … 확인하지 못했습니다</td><td><code>.venv</code> 안 폴더의 권한이 바뀌었거나 백신이 막고 있습니다. 새 폴더에 다시 받거나 압축을 풀고 <code>install.bat</code>을 실행합니다.</td></tr>
   <tr><td>PDF 부품을 열지 못했습니다 (Visual C++)</td><td>Microsoft 공식 안내 <a href="https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist">Visual C++ Redistributable</a>에서 x64를 받아 설치하고 다시 실행합니다. 관리자 확인이 나올 수 있습니다.</td></tr>
   <tr><td><code>cli_missing</code></td><td>5번을 다시 확인합니다. 새 PowerShell 창에서 <code>claude --version</code>이 되는지 보고, <code>start.bat</code>을 껐다 켭니다.</td></tr>
   <tr><td><code>not_logged_in</code></td><td>PowerShell에서 <code>claude</code>를 실행해 로그인합니다.</td></tr>
@@ -156,8 +164,8 @@
   <tr><td>포트 8765을(를) 열 수 없습니다</td><td>이미 켜 둔 검은 창이 있는지 봅니다. 있으면 그 창을 씁니다.</td></tr>
 </table>
 <div class="box">
-  <p><b>그래도 안 되면</b> <code>paper-study</code> 폴더의 <b><code>support-log.txt</code></b> 파일 하나를 보낸 사람에게 보내 주세요. 어느 단계에서 막혔는지와 화면에 나온 마지막 글을 함께 적어 주면 좋습니다.</p>
-  <p class="sub">이 파일에는 시각, 단계 이름, 정해 둔 오류 코드, Windows·Python·이 프로그램·Claude Code·Codex의 판 번호, 종료 코드, 부품 이름과 판만 들어갑니다. 화면에 나온 오류 원문, 폴더·파일 이름, 주소, 논문 내용, 내가 쓴 글은 적지 않습니다. 메모장으로 열어 먼저 확인할 수 있습니다. (화면을 찍어 보낼 때는 이름이나 주소가 보이는지 먼저 살펴보세요.)</p>
+  <p><b>그래도 안 되면</b> <code>paper-study</code> 폴더의 <b><code>support-log.txt</code></b> 파일을 메모장으로 열어 어느 단계에서 멈췄는지 봅니다. 개인 프로젝트라 질문·기능 요청에 답하지 않습니다.</p>
+  <p class="sub">이 파일에는 시각, 단계 이름, 정해 둔 오류 코드, Windows·Python·이 프로그램·Claude Code·Codex의 판 번호, 종료 코드, 부품 이름과 판만 들어갑니다. 화면에 나온 오류 원문, 폴더·파일 이름, 주소, 논문 내용, 내가 쓴 글은 적지 않습니다. 어디로도 자동 전송되지 않습니다.</p>
 </div>
 
 <h2 id="must">11. 꼭 알 것</h2>

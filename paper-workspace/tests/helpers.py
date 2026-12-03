@@ -1,5 +1,8 @@
 """시험용 임시 작업공간(사용자의 자료를 건드리지 않는다)."""
 import json
+import os
+import signal
+import stat
 import sys
 import tempfile
 import time
@@ -11,6 +14,7 @@ if str(PROJECT) not in sys.path:
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(PROJECT.parent / "config"))
 import test_library  # noqa: E402,F401  자료 폴더를 임시 폴더로 바꾼다(app보다 먼저)
+from test_library import win_alive  # noqa: E402,F401  (시험들이 helpers.win_alive로 쓴다)
 
 from app.config import Settings, Source  # noqa: E402
 from pdfgen import make_pdf  # noqa: E402
@@ -67,8 +71,9 @@ $$
 
 
 def note_text(citekey, run_id, pdf_rel, pages=2, title="Test Paper", check="passed"):
+    # pdf는 제품(paper_run)처럼 JSON 따옴표로: Windows 경로의 \가 YAML 이스케이프로 읽히지 않게
     fm = ["---", "type: source", "kind: paper-explain", f'citekey: "{citekey}"', f'title: "{title}"',
-          f'pdf: "{pdf_rel}"', f"pages: {pages}", "agent: claude", 'model: "claude-opus-5-5"', 'created: "2026-11-25"',
+          f"pdf: {json.dumps(pdf_rel, ensure_ascii=False)}", f"pages: {pages}", "agent: claude", 'model: "claude-opus-5-5"', 'created: "2026-11-25"',
           f'source_run: "{run_id}"', f"check: {check}", "status: draft", "---", ""]
     return "\n".join(fm) + NOTE_BODY.format(title=title)
 
@@ -118,7 +123,7 @@ class Env:
         d = self.runs / run_id
         d.mkdir(parents=True)
         pdf = Path(pdf) if pdf else self.papers / f"{citekey}.pdf"
-        pdf_rel = str(pdf.relative_to(self.ws)) if pdf.is_relative_to(self.ws) else str(pdf)
+        pdf_rel = pdf.relative_to(self.ws).as_posix() if pdf.is_relative_to(self.ws) else str(pdf)      # 제품 paper_run.rel()과 같은 꼴
         result = None
         if status in ("passed", "verified", "needs-fix"):
             result = {"status": status, "check": check if command == "explain" else None, "model": "claude-opus-5-5"}
@@ -135,6 +140,20 @@ class Env:
                 f'---\ntype: source\npipeline: verified\ncitekey: "{citekey}"\ntitle: "Verified {citekey}"\n---\n\n# x\n'
             (o / name).write_text(text, encoding="utf-8")
         return d
+
+
+KILL = getattr(signal, "SIGKILL", signal.SIGTERM)          # 시험 뒤 정리용(Windows의 os.kill(pid, SIGTERM)은 TerminateProcess)
+
+
+def assert_mode(case, path, want):
+    """권한 비트 확인. Windows에는 POSIX 권한 비트가 없어(읽기 전용 표시만) 건너뛴다."""
+    if sys.platform != "win32":
+        case.assertEqual(stat.S_IMODE(os.stat(path).st_mode), want, path)
+
+
+def tracked(kids):
+    """취소 기록 processes.tracked의 기대값. Windows는 Job이 자손을 한꺼번에 끝내므로 따로 세지 않는다(jobs._terminate)."""
+    return [] if sys.platform == "win32" else sorted(kids)
 
 
 def wait_for(cond, timeout=5.0, step=0.02):

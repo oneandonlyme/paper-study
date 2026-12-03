@@ -834,7 +834,9 @@ body { overflow-wrap: break-word; }
   .gen-more .btn::after { content: "▾"; }
   .gen-open .gen-more .btn::after { content: "▴"; }
   #genState { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #genState.two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 19px; }   /* 작업 기록 알림이 있을 때 진행 수도 보이게(단추 높이 안) */
+  /* 작업 기록 알림이 있을 때 진행·실패 수도 보이게 세 줄까지(두 줄이면 한글이 넓은 글꼴, 예: Windows의 Malgun Gothic에서 수가 잘렸다).
+     세 줄이어도 가장 작은 휴대폰(360×640)에서 목록 맨 위가 화면 높이의 20% 안이다 */
+  #genState.two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; line-height: 19px; }
   .page-list .list-main:not(.gen-open) > #topGrid, .gen-open #genState { display: none; }
   .phone-only { display: block; }
 }

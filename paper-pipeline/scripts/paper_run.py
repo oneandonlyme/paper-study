@@ -2596,9 +2596,8 @@ def translate_status_report(run):
     log = s.get("translate_attempts") or []
     lost = sum(1 for a in log if a.get("stopped") == "lost")
     lost_note = f", 그중 호출 중 강제 종료로 결과를 모르는 회차 {lost}회" if lost else ""
-    resume = [run_hint("resume", s["run_id"])]
-    if Path(run.dir).parent.resolve() != RUNS.resolve():
-        resume.append("--runs-dir " + shlex.quote(str(Path(run.dir).parent).replace("`", "")))
+    extra = [] if Path(run.dir).parent.resolve() == RUNS.resolve() else ["--runs-dir", str(Path(run.dir).parent).replace("`", "")]
+    resume = [run_hint("resume", s["run_id"], *extra)]          # 인용은 run_hint 한 곳에서(Windows는 cmd.exe 꼴)
     hint = {"limit_exceeded": "상한을 넘어 모델을 부르지 않았다. 상한은 새 run에서 --max-pages·--max-chars·--max-chunks로 바꾼다.",
             "budget_exceeded": "run의 호출·비용 상한에 이르렀다. resume해도 같은 상한이다. 새 run에서 --max-calls·--max-cost-usd로 바꾼다."}
     text = "\n".join(["---", "type: report", "status: draft", f'created: "{today()}"', f"run_id: {s['run_id']}",

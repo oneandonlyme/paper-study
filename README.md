@@ -2,7 +2,9 @@
 
 논문 PDF를 올리면 **자기 컴퓨터에서** 자기 Claude 계정으로 한국어 해설·번역·조교·튜터·아이디어를 만들고, 원문 쪽과 나란히 보는 프로그램이다. 웹 화면은 이 컴퓨터(127.0.0.1)에서만 열린다.
 
-> **확인 범위**: macOS(Apple 칩, macOS 27, Python 3.14.3)에서 설치·실행을 확인했다. Linux(glibc 2.28 이상, x86_64·aarch64)와 Windows는 GitHub Actions에서 두 시험 묶음을 돌리는 것까지만 본다(실제 사용은 확인하지 않았다). Intel Mac은 PDF 부품(PyMuPDF) 판이 없어 쓸 수 없다.
+> **확인 범위**: macOS(Apple 칩, macOS 27, Python 3.14.3)에서 설치·실행을 확인했다. GitHub Actions에서 Windows·Linux 자동 시험(가짜 AI)을 통과했다. 실제 Claude·Codex 호출과 설치 파일 실행은 각자 컴퓨터에서 처음 확인된다. Linux는 glibc 2.28 이상(x86_64·aarch64)이 대상이다. Intel Mac은 PDF 부품(PyMuPDF) 판이 없어 쓸 수 없다.
+>
+> **지원**: 개인 프로젝트라 질문·기능 요청에 답하지 않습니다. 쓰다가 막히면 [자주 나는 문제](#자주-나는-문제)를 봅니다. 보안 결함은 [SECURITY.md](SECURITY.md).
 > Windows를 쓰면 `설치안내.html`을 먼저 연다(한 단계씩 따라 하는 안내. 압축 프로그램에 따라 한글 이름이 깨질 수 있어 같은 글을 `install-guide.html`로도 둔다). macOS에서는 Finder에서 두 번 눌러 푼다(터미널 `unzip`은 한글 이름 파일에서 멈추는 것을 확인했다).
 
 ## 준비물
@@ -16,8 +18,14 @@
 
 ## 받기
 
-- **GitHub(초대받은 경우)**: 저장소 화면의 초대를 수락한 뒤 `git clone <저장소 주소> paper-study` 또는 Releases의 zip(같은 내용, SHA-256을 함께 적어 둔다)을 받아 푼다. 비공개 저장소라 GitHub 계정으로 로그인해야 받을 수 있다. **받은 저장소에 push하지 않는다**(초대받은 사람도 쓰기 권한이 있어 실수로 올라갈 수 있다).
+- GitHub 저장소 페이지에서 받는다: **Releases**의 최신 zip, 또는 **Code → Download ZIP**. `git clone`으로 받아도 된다. 로그인이나 초대는 필요 없다.
 - **zip**: 받은 zip을 공백·한글이 들어도 되는 폴더에 푼다(예: `~/Documents/논문 공부/paper-study`, Windows는 `C:\Users\<이름>\paper-study`처럼 짧은 경로).
+
+## 로그인과 약관
+
+- 각 사용자가 Anthropic(Codex를 쓰면 OpenAI도)의 로그인 화면에서 **자기 계정으로 직접** 로그인한다. 원하면 Claude Console의 API 키로 로그인해도 된다.
+- 이 프로그램은 로그인 정보나 토큰을 읽거나 저장하거나 전달하지 않고, 설치된 Claude Code를 수정하지 않고 그대로 부른다.
+- Claude Code를 부르는 이런 프로그램에 구독 계정을 쓰는 것을 Anthropic이 **명시적으로 허용한다고 확인한 것은 아니다(회색지대)**. 각 서비스의 약관과 사용 한도는 사용자가 확인한다. 공식 안내: https://code.claude.com/docs/en/legal-and-compliance (확인일 2026.12.03.)
 
 ## 설치 → 실행
 
@@ -34,7 +42,8 @@
 
 - 설치는 이 폴더의 `.venv`(부품)와 자료 폴더 `library/`만 만든다. 관리자 권한을 쓰지 않고 시스템·셸·레지스트리 설정을 바꾸지 않는다. **여러 번 실행해도 자료와 설정을 지우거나 덮어쓰지 않는다.**
 - Windows의 `install.bat`은 정해진 절대 위치의 Python 3.14만 쓴다(python.org 설치 파일의 기본 위치 `%LocalAppData%\Programs\Python\Python314`·`%ProgramFiles%\Python314`, Python install manager의 `%LocalAppData%\Python`). 현재 폴더와 PATH에서 찾지 않는다. 그래서 다른 위치에 설치한 Python은 쓰지 못한다.
-- `.venv`·`library`와 그 안의 쓰는 폴더·설정 자리에 링크(심볼릭 링크·정션)가 있으면 설치와 실행을 멈춘다.
+- `.venv` 안 어디에든(site-packages와 그 안의 패키지 폴더, `Scripts`, `Lib` …) 링크(심볼릭 링크·정션)가 있거나, 열어 볼 수 없는 폴더가 있어 확인하지 못하면 설치와 켜기(`start.bat`·`paper-run.bat`·`run.sh`·`paper-run`)를 멈춘다(macOS venv가 만드는 `bin/python` 링크는 정상). `library`와 그 안의 쓰는 폴더·설정 자리도 같다.
+- Releases에서 받은 zip은 지문(SHA-256)을 Release 설명에 적힌 값과 비교한다(Code → Download ZIP에는 적어 둔 값이 없다). Windows는 Windows 키 → `cmd` → **명령 프롬프트**를 열고 `"%SystemRoot%\System32\certutil.exe" -hashfile "%USERPROFILE%\Downloads\<받은 zip 이름>.zip" SHA256`에서 `<받은 zip 이름>`을 바꿔 적는다(다른 폴더면 따옴표 안의 위치를 바꾼다). macOS는 `shasum -a 256 <받은 zip>`, Linux는 `sha256sum <받은 zip>`. certutil을 절대 경로로 부르는 것은 zip이 있는 폴더의 같은 이름 파일이 대신 실행되지 않게 하려는 것이다.
 - 받는 부품은 판과 해시가 고정돼 있다(`requirements.lock.txt`). 해시가 다르면 설치하지 않는다.
 - 자료 폴더를 다른 곳에 두려면 환경변수 `PAPER_STUDY_LIBRARY`에 절대 경로를 넣고 **설치할 때도 켤 때도** 같은 값을 쓴다. 폴더 이름에 공백·한글이 있어도 된다. PDF·기록·결과·웹 상태·노트 사본만 따로 두려면 아래 "자료의 자리"처럼 설정 파일의 위치 칸을 쓴다.
 - Linux에서는 자료 폴더를 로컬 디스크에 둔다(네트워크 디스크 NFS·SMB에서는 파일 잠금을 믿기 어렵다).
@@ -114,7 +123,7 @@ notes_dir: ""      # 사람이 읽고 쓰는 사본. 비우면 <자료 폴더>/n
 ## 갱신·삭제
 
 - **갱신(git)**: 서버를 끈 뒤 `git pull` → `./install.sh`(Windows `install.bat`) → `./paper-run doctor`. `library/`는 git에 들어가지 않아 그대로다.
-- **갱신(zip)**: 새 묶음을 다른 폴더에 풀고, 옛 폴더의 `library`를 새 폴더로 옮긴 뒤 설치를 다시 실행한다(위 "옮기면" 참고). 자료를 처음부터 따로 두려면 `PAPER_STUDY_LIBRARY`나 위치 칸을 쓴다.
+- **갱신(zip)**: 새 zip을 다른 폴더에 풀고, 옛 폴더의 `library`를 새 폴더로 옮긴 뒤 설치를 다시 실행한다(위 "옮기면" 참고). 자료를 처음부터 따로 두려면 `PAPER_STUDY_LIBRARY`나 위치 칸을 쓴다.
 - **삭제**: 폴더를 지우면 된다. **`library/`에 논문·노트·기록이 있으니 먼저 따로 보관한다.** 스킬을 연결했으면 홈의 Claude Code 스킬 폴더에서 `paper-read`·`paper-verify`·`paper-explain`도 지운다. Claude Code·Python은 각자의 방법으로 지운다.
 
 ## 자주 나는 문제
@@ -132,6 +141,7 @@ notes_dir: ""      # 사람이 읽고 쓰는 사본. 비우면 <자료 폴더>/n
 | `model_unavailable` | 계정에서 쓸 수 있는 모델 이름으로 `settings.yaml`(조교는 `assistants.yaml`)을 바꾼다 |
 | `citekey …는 Windows에서 쓸 수 없다` | 50자 이하의 짧은 이름을 `--citekey`로 준다(자동으로 자르지 않는다) |
 | `링크(바로 가기 폴더·정션)라 쓰지 않는다` | 나온 자리를 진짜 폴더·파일로 바꾸거나 새 폴더에 다시 설치한다 |
+| `.venv 폴더 안에 열어 볼 수 없는 폴더가 있어 … 확인하지 못했습니다`(`could not be checked`) | `.venv` 안 폴더의 권한이 바뀌었거나 백신이 막고 있다. 새 폴더에 다시 받거나 압축을 풀고 설치한다 |
 | `usage_limit` | 사용량 한도다. 풀린 뒤 다시 한다. 다른 모델로 자동으로 바꾸지 않는다 |
 | `check_failed` | 기계 점검에 두 번 걸렸다. 다시 만들면 통과할 수도 있다 |
 | 스캔본이라고 거절 | 글자가 없는 PDF는 다루지 못한다 |
@@ -146,7 +156,7 @@ notes_dir: ""      # 사람이 읽고 쓰는 사본. 비우면 <자료 폴더>/n
 
 취소한 작업의 하위 프로그램이 끝났는지 확인하지 못하면 다음 작업을 시작하지 않는다. 화면에 남은 프로세스 번호가 나오면 그것이 끝났는지 보고, 끝났으면 서버를 다시 켠다.
 
-막히면 설치 폴더의 `support-log.txt` 하나를 보낸 사람에게 보낸다. 시각, 단계 이름, 정해 둔 코드(뜻은 `setup/support_log.py`의 `CODES`), 판 번호, 종료 코드, 고정 목록의 부품 이름·판만 들어 있다. 하위 프로그램이 찍은 글·예외 글·경로·파일 이름·주소·환경변수는 적지 않고 화면에만 보인다. 보내기 전에 열어 볼 수 있다.
+그래도 막히면 설치 폴더의 `support-log.txt`를 열어 본다(질문에는 답하지 않는다). 시각, 단계 이름, 정해 둔 코드(뜻은 `setup/support_log.py`의 `CODES`), 판 번호, 종료 코드, 고정 목록의 부품 이름·판만 들어 있다. 하위 프로그램이 찍은 글·예외 글·경로·파일 이름·주소·환경변수는 적지 않고 화면에만 보인다. 이 파일은 어디로도 자동 전송되지 않는다.
 
 ## 구조
 

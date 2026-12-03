@@ -10,6 +10,7 @@ from pathlib import Path
 
 import helpers
 from app import jobs as jobs_mod
+from app.config import paper_os
 from app.jobs import JobError, JobManager, parse_output, sanitize_citekey, save_upload
 from pdfgen import make_pdf
 
@@ -84,6 +85,17 @@ class _Proc:
 
     def kill(self):
         self.terminate()
+
+
+if os.name == "nt":
+    _popen_tree = paper_os.popen_tree
+
+    def _fake_tree(argv, popen=None, keep_fds=(), **kw):
+        # 대역은 프로세스가 아니라 Job에 넣을 수 없다. POSIX와 같은 꼴로 넘겨 실행기 논리만 본다(Windows 갈래는 test_windows·test_paper_os)
+        if isinstance(popen, FakePopen):
+            return popen(argv, pass_fds=tuple(keep_fds), start_new_session=True, **kw)
+        return _popen_tree(argv, popen, keep_fds, **kw)
+    paper_os.popen_tree = _fake_tree
 
 
 def passed_out(ck):
@@ -214,6 +226,7 @@ class RunnerTests(JobTestBase):
         self.assertEqual(j["status"], "interrupted")
         self.assertEqual(j["failure"]["code"], "interrupted")              # paper_run이 SIGTERM을 interrupted로 보고
 
+    @unittest.skipIf(os.name == "nt", "Windows는 잠금을 넘기지 않고 Job(KILL_ON_JOB_CLOSE)으로 자손을 끝낸다(paper_os 모듈 설명)")
     def test_lock_fd_passed_to_child(self):
         m = self.manager(lambda cmd: {"code": 0, "stdout": passed_out("alpha2025x")})
         job = m.submit_citekey("alpha2025x")
@@ -227,15 +240,14 @@ class RunnerTests(JobTestBase):
         def script(cmd):
             return {"forever": True} if cmd[-1] == "alpha2025x" else {"code": 0, "stdout": passed_out(cmd[-1])}
 
+        class Spy(FakePopen):                                              # FakePopen이어야 Windows에서도 대역 꼴로 넘긴다(위 _fake_tree)
+            def __call__(self, *a, **k):
+                pr = super().__call__(*a, **k)
+                procs.append(pr)
+                return pr
+
         m = self.manager(script)
-        orig = m.popen
-
-        def spy(*a, **k):
-            pr = orig(*a, **k)
-            procs.append(pr)
-            return pr
-
-        m.popen = spy
+        m.popen = Spy(script)
 
         def boom(job, stamp):
             raise RuntimeError("progress boom")
@@ -260,6 +272,7 @@ class RunnerTests(JobTestBase):
         self.assertTrue(self.done(m, job["id"]))
         self.assertEqual(m.get(job["id"])["status"], "passed")
 
+    @unittest.skipIf(os.name == "nt", "pass_fds는 POSIX 전용. Windows는 서버가 끝나면 Job이 자손을 끝낸다")
     def test_orphan_child_keeps_lock(self):
         """서버가 강제 종료돼 paper_run만 남으면 잠금도 남아 새 실행기가 서지 않는다. 실제 프로세스로 확인."""
         m = JobManager(self.s, popen=FakePopen(lambda cmd: {}), start_worker=False)
@@ -363,7 +376,7 @@ class QueueTests(JobTestBase):
         self.assertEqual(m2.get(a["id"])["status"], "interrupted")
         self.assertEqual(m2.get(b["id"])["status"], "interrupted")
         self.assertIn("대기", m2.get(b["id"])["message"])
-        saved = json.loads((self.s.jobs_dir / "jobs.json").read_text())
+        saved = json.loads((self.s.jobs_dir / "jobs.json").read_text("utf-8"))
         self.assertTrue(all(j["status"] == "interrupted" for j in saved))
 
     def test_restart_reconciles_from_run_state(self):

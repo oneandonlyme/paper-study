@@ -254,7 +254,10 @@ class ExportTest(RunBase):
             self.main("export", "../../etc")
 
     def test_file_url_encoding(self):
-        self.assertEqual(ee.file_url("/a b/논문.pdf", 3), "file:///a%20b/%EB%85%BC%EB%AC%B8.pdf#page=3")
+        if os.name == "nt":                                               # 드라이브 글자가 붙는다
+            self.assertEqual(ee.file_url("C:/a b/논문.pdf", 3), "file:///C:/a%20b/%EB%85%BC%EB%AC%B8.pdf#page=3")
+        else:
+            self.assertEqual(ee.file_url("/a b/논문.pdf", 3), "file:///a%20b/%EB%85%BC%EB%AC%B8.pdf#page=3")
 
 
 def make_paper_pdf(path=None, title="Robust Detection of Study Habits in Classes", meta=None,
@@ -418,7 +421,7 @@ class GateFix2PipelineTest(RunBase):
         self.fake.outputs = [GOOD]
         code, out = self.main("explain", CK)
         self.assertEqual((code, out["export"]["action"]), (0, "refused"))
-        self.assertIn("심볼릭 링크", out["export"]["error"])
+        self.assertIn("링크이거나" if os.name == "nt" else "심볼릭 링크", out["export"]["error"])   # Windows는 요소마다 링크·폴더를 본다(open_dir_chain)
         self.assertEqual(list(outside.iterdir()), [])                       # 바깥에 아무것도 안 씀
         self.assertEqual(list(self.vault.iterdir()), [])                    # Vault에도 쓰기 전에 멈춤
 
@@ -429,6 +432,7 @@ class GateFix2PipelineTest(RunBase):
         self.assertTrue(self.log.is_file() and not self.log.parent.is_symlink())
         self.assertEqual(json.loads(self.log.read_text("utf-8").splitlines()[-1])["action"], "exported")
 
+    @unittest.skipIf(os.name == "nt", "Windows에는 dir_fd가 없어 open_dir_chain이 fd 대신 None을 돌려준다")
     def test_open_dir_chain_refuses_symlink_component(self):
         real = Path(self.tmp.name) / "real"
         (real / "sub").mkdir(parents=True)
@@ -502,7 +506,7 @@ class SuggestLimitsTest(unittest.TestCase):
         p = subprocess.run(cmd, input=make_paper_pdf(), capture_output=True, timeout=60)
         out = json.loads(p.stdout)
         self.assertEqual(out["limits"]["cpu"], "set")
-        self.assertIn("as", out["limits"])                            # macOS는 unsupported로 기록된다
+        self.assertIn("memory" if os.name == "nt" else "as", out["limits"])   # macOS는 as가 unsupported로 기록된다. Windows는 Job의 메모리 제한
 
 
 class LockFileTests(unittest.TestCase):

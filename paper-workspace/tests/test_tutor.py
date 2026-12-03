@@ -7,7 +7,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import unittest
@@ -399,7 +398,7 @@ class CallTests(Base):
         kids_file = self.env.pipeline / "fake-kids.txt"
         self.assertTrue(wait_for(lambda: kids_file.exists() and len(kids_file.read_text().split()) == 2))
         kids = [int(x) for x in kids_file.read_text().split()]
-        self.addCleanup(lambda: [os.kill(k, signal.SIGKILL) for k in kids if alive(k)])
+        self.addCleanup(lambda: [os.kill(k, helpers.KILL) for k in kids if alive(k)])
         s = self.session()                                                         # 호출 직전 예약이 파일에 있다
         rec = self.runner.store.load_call(s["pending"]["call"])
         self.assertEqual((rec["status"], rec["counted"], rec["cost_unknown"], rec["session"]), ("pending", True, True, s["id"]))
@@ -415,7 +414,7 @@ class CallTests(Base):
         self.assertTrue(wait_for(lambda: self.runner.current is None))
         self.assertTrue(wait_for(lambda: not any(alive(k) for k in kids), 5))
         rec = self.runner.store.load_call(rec["id"])
-        self.assertEqual((rec["status"], rec["counted"], rec["cost_unknown"], sorted(rec["processes"]["tracked"])), ("cancelled", True, True, sorted(kids)))
+        self.assertEqual((rec["status"], rec["counted"], rec["cost_unknown"], sorted(rec["processes"]["tracked"])), ("cancelled", True, True, helpers.tracked(kids)))
         s = self.state()
         self.assertEqual((s["last"]["status"], s["last"]["text"], s["pending"], s["concepts"][0]["attempts"]), ("cancelled", E1, None, []))
         self.assertIsNone(self.runner.hold)
@@ -472,7 +471,7 @@ class CallTests(Base):
         self.assertEqual(usage(), want)
         self.runner.restart(CK)                                                    # 다시 시작해도 그대로
         self.assertEqual(usage(), want)
-        with open(self.runner.store.ledger, "a") as f:
+        with open(self.runner.store.ledger, "a", encoding="utf-8") as f:
             f.write("{깨진 줄\n[1]\n")
         self.assertEqual(self.runner.store.usage(CK)["calls"], 4)                  # 읽지 못한 줄은 호출로 센다(비용 미확인)
         self.swap(tutor_daily_cost_usd=0.2)
@@ -810,7 +809,7 @@ console.log(JSON.stringify({ tags, chips, text: box.textContent, states }));
         run.write_text(script, encoding="utf-8")
         shim.write_text((STATIC / "js" / "tutor.js").read_text("utf-8").replace('import { getJSON, postJSON, fmtTime, elapsed } from "./common.js";',
                                                                                 "const getJSON=null, postJSON=null, fmtTime=(x)=>x, elapsed=()=>'';"), encoding="utf-8")
-        p = subprocess.run([node, str(run), shim.as_uri()], capture_output=True, text=True, timeout=30)
+        p = subprocess.run([node, str(run), shim.as_uri()], capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(p.returncode, 0, p.stderr)
         out = json.loads(p.stdout)
         for bad in ("IMG", "SCRIPT", "A"):

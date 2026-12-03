@@ -44,8 +44,8 @@ class StoreTests(Base):
             self.assertEqual(self.marks.set(CK, False), {"read": False, "at": "2099-01-01T00:00:00"})
         self.marks.set(CK2, True)
         self.assertEqual({k: v["read"] for k, v in self.marks.load().items()}, {CK: False, CK2: True})
-        self.assertEqual(stat.S_IMODE(self.file.stat().st_mode), 0o600)
-        self.assertEqual(stat.S_IMODE(self.file.parent.stat().st_mode), 0o700)
+        helpers.assert_mode(self, self.file, 0o600)
+        helpers.assert_mode(self, self.file.parent, 0o700)
         self.assertEqual({p.name for p in self.file.parent.iterdir()}, {"read.json", "write.lock"})
         for bad in (1, "true", None):
             with self.assertRaises(JobError):
@@ -54,7 +54,7 @@ class StoreTests(Base):
     def test_loose_folder_is_tightened(self):
         self.file.parent.mkdir(mode=0o755)
         self.marks.set(CK, True)
-        self.assertEqual(stat.S_IMODE(self.file.parent.stat().st_mode), 0o700)
+        helpers.assert_mode(self, self.file.parent, 0o700)
 
     def test_threads_do_not_lose_marks(self):
         cks = [f"paper2026n{k}" for k in range(24)]
@@ -66,7 +66,7 @@ class StoreTests(Base):
         self.assertEqual(set(self.marks.load()), set(cks))
 
     def test_processes_do_not_lose_marks(self):
-        code = ("import sys; sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[1] + '/tests')\n"
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[1] + '/tests')\nimport helpers\n"   # 시험처럼 임시 폴더를 허용(Windows)
                 "from pathlib import Path\nfrom app.config import Settings\nfrom app.readmarks import ReadMarks\n"
                 "d = Path(sys.argv[2])\nm = ReadMarks(Settings(workspace=d, pipeline_root=d, pipeline_python=d, papers_dir=d, data_dir=d))\n"
                 "[m.set(f'{sys.argv[3]}2026n{k}', True) for k in range(10)]")
@@ -107,7 +107,7 @@ class StoreTests(Base):
         outside.write_text(json.dumps({"format": readmarks.FORMAT, "papers": {}}), encoding="utf-8")
         want = outside.read_bytes()
         self.file.parent.mkdir()
-        for make in (lambda: self.file.symlink_to(outside), lambda: self.file.symlink_to(self.env.root / "gone"), lambda: self.file.mkdir(), lambda: os.mkfifo(self.file)):
+        for make in (lambda: self.file.symlink_to(outside), lambda: self.file.symlink_to(self.env.root / "gone"), lambda: self.file.mkdir(), *([lambda: os.mkfifo(self.file)] if hasattr(os, "mkfifo") else [])):
             make()
             with self.subTest(kind=stat.filemode(self.file.lstat().st_mode)):
                 with self.assertRaises(JobError):

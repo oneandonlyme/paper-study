@@ -1,4 +1,4 @@
-"""운영체제 차이(config/paper_os.py). Windows 갈래는 대역(가짜 커널·msvcrt)으로만 본다. Windows에서 실행한 시험이 아니다."""
+"""운영체제 차이(config/paper_os.py). Windows 갈래는 대역(가짜 커널·msvcrt)으로 보고, WindowsRealTests만 실제 Windows에서 정션·Job을 본다(CI)."""
 import contextlib
 import errno
 import io
@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 from pathlib import Path
@@ -17,7 +18,7 @@ from unittest import mock
 import _path  # noqa: F401
 import paper_os as po
 import paper_run as pr
-from test_library import HANDLES
+from test_library import HANDLES, win_alive
 
 POSIX = os.name != "nt"
 
@@ -34,6 +35,11 @@ def windows(*trusted, **extra):
         for k, v in extra.items():
             st.enter_context(mock.patch.object(po, k, v))
         yield
+
+
+def not_windows():
+    """이 안에서는 paper_os가 Windows가 아니라고 여긴다(macOS·Linux 갈래를 Windows에서도 본다)."""
+    return mock.patch.object(po, "IS_WINDOWS", False)
 
 
 class FakeKernel:
@@ -208,7 +214,8 @@ class WindowsFileTests(Base):
 
     def test_unreadable_place_counts_as_link(self):
         with mock.patch.object(os, "lstat", side_effect=PermissionError(13, "x")):
-            self.assertFalse(po.is_link("a"))
+            with not_windows():
+                self.assertFalse(po.is_link("a"))
             with windows():
                 self.assertTrue(po.is_link("a"))
         with windows(), mock.patch.object(os, "lstat", side_effect=FileNotFoundError(2, "x")):
@@ -384,7 +391,8 @@ class WindowsHandleTests(Base):
 
 class WindowsNameTests(Base):
     def test_names(self):
-        self.assertIsNone(po.name_problem("x" * 500))                                # Windows가 아니면 보지 않는다
+        with not_windows():
+            self.assertIsNone(po.name_problem("x" * 500))                            # Windows가 아니면 보지 않는다
         with windows():
             for ok in ("hong2026early", "홍길동2026", "a" * 50, "a.b-c_d"):
                 self.assertIsNone(po.name_problem(ok), ok)
@@ -456,10 +464,11 @@ class Stage1AuditTests(Base):
                 with self.assertRaises(pr.StageError) as cm:
                     go(bad)
                 self.assertEqual(cm.exception.code, "independence")
-        with self.assertRaisesRegex(RuntimeError, "통과"):
-            go("/bin/zsh -lc 'cat pages.txt | head'")
-        with self.assertRaises(pr.StageError):
-            go("cat ~/x")
+        with not_windows():
+            with self.assertRaisesRegex(RuntimeError, "통과"):
+                go("/bin/zsh -lc 'cat pages.txt | head'")
+            with self.assertRaises(pr.StageError):
+                go("cat ~/x")
 
     def test_windows_prompt_tells_the_allowed_form(self):
         with windows():
@@ -634,7 +643,8 @@ class CallErrorTests(unittest.TestCase):
         self.assertEqual([c["cwd"] for c in r["commands"]], ["C:\\Users\\홍 길동\\work", "C:\\w"])
         self.assertEqual((r["tokens_used"], r["header"]["model"]), ("1,234", "m"))
         odd = "exec\n뭔가 다른 모양\n"
-        self.assertEqual(pr.codex_commands(odd), [])
+        with not_windows():
+            self.assertEqual(pr.codex_commands(odd), [])
         with windows():                                                                 # 알아보지 못하면 폴더를 모르는 명령으로 남겨 검사에 걸리게
             self.assertEqual(pr.codex_commands(odd), [{"command": "(알아보지 못한 명령)", "cwd": ""}])
 
@@ -645,6 +655,52 @@ class CallErrorTests(unittest.TestCase):
         with mock.patch.object(po, "command_argv", return_value=[sys.executable, "-c", "import time; time.sleep(30)"]), self.assertRaises(po.subprocess.TimeoutExpired):
             po.cli_version("x", timeout=0.5)
 
+
+
+@unittest.skipUnless(os.name == "nt", "실제 Windows 커널(정션·Job Object)에서만. 다른 OS에서는 위의 대역 시험이 같은 갈래를 본다")
+class WindowsRealTests(Base):
+    """대역 없이: 정션을 거쳐서는 쓰지 않고, Job은 손자까지 끝낸다(취소·시간 초과, 서버가 어떻게 끝나도)."""
+
+    def test_writes_through_a_junction_or_outside_are_refused(self):
+        import _winapi
+        lib, out = self.dir / "library", self.dir / "밖"
+        lib.mkdir()
+        out.mkdir()
+        (out / "note.txt").write_bytes(b"private original")
+        _winapi.CreateJunction(str(out), str(lib / "notes"))
+        self.assertTrue(po.is_link(lib / "notes"))
+        self.assertEqual(po.find_link(lib), str(lib / "notes"))
+        with mock.patch.object(po, "_ROOTS", {}):                           # 시험의 임시 폴더 전체 허용을 빼고 library만
+            po.trust(lib)
+            for fn in (lambda: po.write_text(lib / "notes" / "note.txt", "x"), lambda: po.open_text(lib / "notes" / "new.txt", "x"),
+                       lambda: po.write_text(out / "note.txt", "x")):
+                with self.assertRaises(OSError) as cm:
+                    fn()
+                self.assertEqual(cm.exception.errno, errno.ELOOP, cm.exception)
+            po.write_text(lib / "ok.txt", "한글")
+        self.assertEqual(((out / "note.txt").read_bytes(), sorted(p.name for p in out.iterdir())), (b"private original", ["note.txt"]))
+        self.assertEqual((lib / "ok.txt").read_bytes(), "한글".encode("utf-8"))
+
+    def test_job_ends_grandchildren(self):
+        code = ("import subprocess, sys, time; c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+                "print(c.pid, flush=True); time.sleep(60)")
+        for how in ("end_tree", "close"):
+            with self.subTest(how=how):
+                p = po.popen_tree([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+                self.addCleanup(p.stdout.close)
+                self.addCleanup(lambda p=p: (po.end_tree(p), po.release_tree(p)))   # 중간에 실패해도 남기지 않는다(두 번 불러도 된다)
+                line = p.stdout.readline()
+                self.assertTrue(line.strip(), "자식 Python이 시작하지 못함")
+                kid = int(line)
+                self.assertIn(kid, p.tree_job.pids() or [])
+                if how == "end_tree":
+                    self.assertEqual(po.end_tree(p, grace=1), [])                # 취소·시간 초과
+                po.release_tree(p)                                                # close: 서버가 끝날 때처럼 Job 손잡이만 닫는다
+                p.wait(timeout=10)
+                end = time.monotonic() + 10
+                while win_alive(kid) and time.monotonic() < end:
+                    time.sleep(0.1)
+                self.assertFalse(win_alive(kid))
 
 if __name__ == "__main__":
     unittest.main()

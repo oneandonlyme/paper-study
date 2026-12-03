@@ -5,13 +5,17 @@ postMessage로 바깥 쪽에 모은다(헤드리스 Chrome은 창 폭 500px 아�
 바깥 주소를 부르지 않는다. Chrome이 없으면 건너뛴다. 화면 스크립트(paper.js 등)는 빼므로 JS가 정하는 상태가 아니라 CSS 배치만 잰다
 .
 """
-import html
+import collections
 import json
 import os
+import queue
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -27,7 +31,8 @@ SCROLLS = {"explain": "noteScroll", "translate": "trScroll", "assistant": "asScr
 
 def find_chrome():
     for c in (os.environ.get("CHROME_BIN"), "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-              shutil.which("google-chrome"), shutil.which("chromium")):
+              shutil.which("google-chrome"), shutil.which("chromium"),
+              os.path.join(os.environ.get("ProgramFiles", "-"), "Google", "Chrome", "Application", "chrome.exe")):   # Windows(CI 러너에 있음)
         if c and Path(c).is_file():
             return c
     return None
@@ -74,12 +79,18 @@ MEASURE = r"""<script>
 </script>
 """
 
-OUTER = """<!doctype html><html><body><pre id="out">{}</pre><script>
-const got = {};
-addEventListener("message", (e) => { const d = JSON.parse(e.data); got[d.vp.join("x")] = d;
-  document.getElementById("out").textContent = JSON.stringify(got); });
+# 바깥 페이지: iframe이 보낸 결과(out)와 진행 표시(mark)를 console.log로 내보낸다(Chrome --enable-logging=stderr → run_outer가 읽음).
+# 글은 ASCII로만(\\uXXXX): 표준 오류의 글자 코드가 OS마다 달라도 깨지지 않게. 큰 결과는 4000자씩 나눈다.
+OUTER = """<!doctype html><html><body><script>
+const t0 = performance.now(), ascii = (s) => s.replace(/[\\u007f-\\uffff]/g, (c) => "\\\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+const say = (kind, key, text) => { const s = ascii(String(text)); for (let i = 0; i === 0 || i < s.length; i += 4000)
+  console.log("PWTEST " + JSON.stringify([kind, key, i, s.length, s.slice(i, i + 4000)])); };
+addEventListener("message", (e) => { let d; try { d = JSON.parse(e.data); } catch { return; } const key = (d.vp || []).join("x");
+  if (d.mark) say("mark", key, `${Math.round(performance.now() - t0)}ms ${d.mark}`); else say("out", key, e.data); });
+addEventListener("error", (e) => say("mark", "outer", "error " + e.message));
 for (const [w, h] of __SIZES__) { const f = document.createElement("iframe");
-  f.style.cssText = `width:${w}px;height:${h}px;border:0;display:block`; f.src = "page.html"; document.body.append(f); }
+  f.style.cssText = `width:${w}px;height:${h}px;border:0;display:block`; f.src = "page.html";
+  f.addEventListener("load", () => say("mark", `${w}x${h}`, `${Math.round(performance.now() - t0)}ms iframe load`)); document.body.append(f); }
 </script></body></html>
 """
 
@@ -94,18 +105,65 @@ def measure(chrome, tmp):
     return run_outer(chrome, tmp)
 
 
-def run_outer(chrome, tmp, extra=(), sizes=SIZES):
-    """tmp/page.html을 sizes 크기 iframe마다 열고 postMessage로 모은 결과를 돌려준다."""
+def run_outer(chrome, tmp, extra=(), sizes=SIZES, timeout=150):
+    """tmp/page.html을 sizes 크기 iframe마다 열고 모은 결과를 돌려준다 → {"390x844": {...}, …}.
+    가상 시간(--virtual-time-budget + --dump-dom)에 기대지 않는다: 가상 시간이 먼저 끝나면 iframe이 결과를 보내기 전에 덤프돼 결과가 빠졌다
+    (Linux에서 가끔, Windows CI에서 거의 늘). 실제 시간으로 돌리고, 결과가 크기마다 다 오면 바로, 아니면 timeout초에 Chrome을 끈다.
+    결과가 빠지면 무엇이 언제 왔는지(iframe load·장면의 진행 표시·오류)와 Chrome 출력 끝을 시험 출력에 남긴다(CI 기록에서 원인을 본다).
+    iframe을 모두 창 안에 둔다(창 밖 iframe은 그리기·타이머가 늦춰질 수 있다)."""
     (tmp / "outer.html").write_text(OUTER.replace("__SIZES__", json.dumps(sizes)), "utf-8")
+    window = f"{max(w for w, _ in sizes) + 40},{sum(h for _, h in sizes) + 40}"
     argv = [chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
             "--disable-background-networking", "--disable-component-update", "--disable-sync", "--no-pings",
-            f"--user-data-dir={tmp / 'profile'}", "--window-size=1600,1200", "--virtual-time-budget=5000",
-            *extra, "--dump-dom", (tmp / "outer.html").as_uri()]
-    p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
-    m = re.search(r'<pre id="out">(.*?)</pre>', p.stdout, re.S)
-    if not m:
-        raise AssertionError(f"Chrome 출력에 결과가 없다(rc={p.returncode}): {p.stderr[-500:]}")
-    return json.loads(html.unescape(m.group(1)))
+            "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--allow-file-access-from-files",
+            "--enable-logging=stderr", "--v=0", f"--user-data-dir={tempfile.mkdtemp(prefix='profile-', dir=tmp)}", f"--window-size={window}",
+            *extra, (tmp / "outer.html").as_uri()]
+    want, parts, marks, lines = {f"{w}x{h}" for w, h in sizes}, {}, [], queue.Queue()
+    tail, console = collections.deque(maxlen=8), collections.deque(maxlen=12)       # Chrome 출력 끝, 페이지 콘솔(오류 등)
+    t0 = time.monotonic()
+    p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    threading.Thread(target=lambda: ([lines.put(x) for x in p.stderr], lines.put(None), p.stderr.close()), daemon=True).start()
+    full = lambda k: k in parts and sum(map(len, parts[k][1].values())) == parts[k][0]   # noqa: E731  크기마다 (전체 길이, {자리: 조각})
+    try:
+        while not all(map(full, want)) and (left := timeout - (time.monotonic() - t0)) > 0:
+            try:
+                line = lines.get(timeout=left)
+            except queue.Empty:
+                break
+            if line is None:
+                break
+            m = re.search(r'"PWTEST (.*)", source:', line)
+            if not m:
+                (console if ":CONSOLE" in line else tail).append(line.rstrip()[:240])
+                continue
+            kind, key, i, n, chunk = json.loads(m.group(1))
+            if kind == "mark":
+                marks.append(f"{time.monotonic() - t0:6.1f}s {key}: {chunk}")
+            else:
+                parts.setdefault(key, (n, {}))[1][i] = chunk
+    finally:
+        p.kill()
+        try:
+            p.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            pass
+    res = {k: json.loads("".join(c for _, c in sorted(parts[k][1].items()))) for k in want if full(k)}
+    if len(res) < len(want):
+        print(f"\n[화면 시험 진단] {time.monotonic() - t0:.1f}초, 받은 결과 {sorted(res)} / 기다린 것 {sorted(want)}\n  "
+              + "\n  ".join(marks[-40:] or ["(진행 표시 없음)"]) + "\n  페이지 콘솔:\n    " + "\n    ".join(console or ["(없음)"])
+              + "\n  Chrome 출력 끝:\n    " + "\n    ".join(tail), file=sys.stderr, flush=True)
+    return res
+
+
+def scene_module(script, prelude=""):
+    """장면 스크립트를 모듈로 감싼다: 끝에 결과(out)를 바깥으로 보내고, 진행 표시(시작·불러오기·기다림·오류·보냄)를 window.__mark로 남긴다.
+    진행 표시는 결과가 빠졌을 때 run_outer가 시험 출력에 찍는다(장면 이름·시간만, 화면의 글은 넣지 않는다)."""
+    script = script.replace('await import("__MODULE__");', '__mark("import"); await import("__MODULE__"); __mark("imported");')
+    return ('<script type="module">const out = {vp: [innerWidth, innerHeight]};'
+            ' window.__mark = (m) => parent.postMessage(JSON.stringify({vp: [innerWidth, innerHeight], mark: m}), "*"); __mark("start");' + prelude
+            + ' addEventListener("error", (e) => { out.error = e.message; __mark("error"); });'
+            ' addEventListener("unhandledrejection", (e) => { out.error = String(e.reason && e.reason.stack || e.reason); __mark("rejection"); });\ntry {' + script
+            + '} catch (e) { out.error = String(e && e.stack || e); __mark("caught"); }\n__mark("post"); parent.postMessage(JSON.stringify(out), "*");</script>')
 
 
 @unittest.skipUnless(find_chrome(), "Chrome 없음")

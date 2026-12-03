@@ -95,7 +95,7 @@ class WrongPlaceTests(unittest.TestCase):
 
     def run_py(self, code, **extra):
         env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")} | {"PAPER_STUDY_LIBRARY": str(self.lib)} | extra
-        return subprocess.run([sys.executable, "-B", "-c", code], cwd=self.repo / "paper-workspace", env=env,
+        return subprocess.run([sys.executable, "-B", "-X", "utf8", "-c", code], cwd=self.repo / "paper-workspace", env=env,   # 한글 경로를 찍는다(Windows 파이프는 cp1252)
                               capture_output=True, text=True, encoding="utf-8", timeout=120)
 
     def test_stops_without_library(self):

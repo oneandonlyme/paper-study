@@ -1,5 +1,6 @@
 """citekey 규칙 통일, 제안 자원 제한, 프로세스 신원·ps 실패·보류,
 심볼릭 링크 거절. 진짜 paper-pipeline·Vault는 건드리지 않는다(임시 폴더·대역 명령)."""
+import errno
 import json
 import os
 import subprocess
@@ -19,6 +20,7 @@ from pdfgen import make_pdf
 from test_jobs import FakePopen, JobTestBase, passed_out
 
 PDF = make_pdf([["x"]])
+M = catalog.CITEKEY_MAX_CHARS                                           # macOS·Linux 100자, Windows 50자(paper_os.NAME_MAX)
 
 
 class CitekeyRuleTests(JobTestBase):
@@ -28,18 +30,19 @@ class CitekeyRuleTests(JobTestBase):
         return "hong2026" + ch * (n - 8)
 
     def test_boundaries_check_and_confirm(self):
-        for n in (80, 81, 90, 100):
+        for n in (M - 20, M - 19, M - 10, M):
             ck = self.key(n)
             with self.subTest(n=n):
                 self.assertTrue(citekeys.check(self.s, ck)["ok"])
                 self.assertEqual(confirmed_citekey(ck), ck)              # 그대로(자르지 않음)
-        long = self.key(101)
+        long = self.key(M + 1)
         c = citekeys.check(self.s, long)
         self.assertFalse(c["ok"])
-        self.assertIn("101자", c["errors"][0])
+        self.assertIn(f"{M + 1}자", c["errors"][0])
         with self.assertRaises(JobError):
             confirmed_citekey(long)
 
+    @unittest.skipIf(M * 3 <= catalog.CITEKEY_MAX_BYTES, "글자 상한(Windows 50자)이 바이트 상한보다 먼저 걸려 바이트 상한에 닿지 않는다")
     def test_byte_limit_for_hangul(self):
         ck = "홍" * 60 + "2025"                                         # 64자, UTF-8 184바이트 → 통과
         self.assertTrue(citekeys.check(self.s, ck)["ok"])
@@ -52,7 +55,7 @@ class CitekeyRuleTests(JobTestBase):
 
     def test_saved_name_equals_confirmed_81_to_100(self):
         m = self.manager(lambda cmd: {}, start_worker=False)
-        for n in (80, 81, 99, 100):
+        for n in (M - 20, M - 19, M - 1, M):
             ck = self.key(n, ch="b") if n % 2 else self.key(n, ch="c")
             with self.subTest(n=n):
                 job = m.submit_upload(make_pdf([[str(n)]]), "x.pdf", citekey=ck)
@@ -94,10 +97,10 @@ class CitekeyRuleTests(JobTestBase):
         s = sanitize_citekey("가" * 150 + ".pdf")
         self.assertTrue(catalog.valid_citekey(s))
         self.assertLessEqual(len(s.encode("utf-8")), catalog.CITEKEY_MAX_BYTES)
-        base = self.key(100)
+        base = self.key(M)
         cand = citekeys._with_suffix(base, "a")
         self.assertTrue(catalog.valid_citekey(cand))
-        self.assertEqual((len(cand), cand[-1]), (100, "a"))
+        self.assertEqual((len(cand), cand[-1]), (M, "a"))
 
     def test_trailing_newline_not_accepted(self):
         self.assertFalse(catalog.valid_citekey("alpha2025x\n"))
@@ -131,6 +134,7 @@ class SuggestRunnerTests(unittest.TestCase):
         self.assertEqual(r.max_active, 1)                                 # 겹쳐 돌지 않았다
         self.assertIsNotNone(old.poll())                                  # 앞선 하위 프로세스는 끝났다
 
+    @unittest.skipIf(os.name == "nt", "Windows는 RSS를 재지 않고 제안 명령이 스스로 건 Job 메모리 제한(paper_os.limit_self)을 커널이 지킨다")
     def test_memory_budget(self):
         r = citekeys.SuggestRunner(mem_mb=80, poll=0.05)
         code = "import time; b = bytearray(400*1024*1024); [b.__setitem__(i, 1) for i in range(0, len(b), 4096)]; time.sleep(20)"
@@ -177,6 +181,7 @@ def fake_procs(entries):
     return dict(entries)
 
 
+@unittest.skipIf(os.name == "nt", "ps·프로세스 그룹 신원(POSIX). Windows는 Job이 자손을 센다(test_windows)")
 class ProcIdentityTests(unittest.TestCase):
     """PID·시작 시각·명령이 모두 맞아야 신호를 보낸다. 불일치는 남은 프로세스로 보고."""
 
@@ -332,6 +337,63 @@ class HoldTests(JobTestBase):
         time.sleep(0.5)
         self.assertEqual(m.get(b["id"])["status"], "queued")              # 보류 중
         self.assertEqual(m.hold["remaining"], [555])
+
+    def test_runner_error_while_running_still_holds(self):
+        """실행 중 실행기 오류(예: Windows에서 jobs.json이 잠겨 진행 기록 저장 실패)로 나가도, 끝내지 못한 프로세스가 있으면 보류한다."""
+        report = {"own": True, "pgid": 4321, "leader": ["t", "paper_run"], "tracked": [555],
+                  "tracked_identity": {"555": ["t", "claude"]}, "found_after": [555], "remaining": [555],
+                  "mismatched": [], "ps_ok": True, "observed": True}
+        for patch in (mock.patch.object(JobManager, "_terminate", staticmethod(lambda proc, grace=30, leader=None: (proc.terminate(), report)[1])),
+                      mock.patch.object(proctree, "survey", lambda *a, **k: {"ps_ok": True, "kill": [555], "mismatched": []})):
+            patch.start()
+            self.addCleanup(patch.stop)
+        m = self.manager(lambda cmd: {"forever": True} if cmd[-1] == "alpha2025x" else {"code": 0, "stdout": passed_out(cmd[-1])})
+        m.hold_interval = 0.05
+        m._progress = mock.Mock(side_effect=OSError(errno.EACCES, "jobs.json 잠김"))
+        a = m.submit_citekey("alpha2025x")
+        b = m.submit_citekey("beta2024y")
+        self.assertTrue(self.done(m, a["id"]))
+        self.assertEqual(m.get(a["id"])["failure"]["code"], "runner_error")
+        time.sleep(0.5)
+        self.assertEqual(m.get(b["id"])["status"], "queued")              # 남은 프로세스가 있는 동안 다음 작업을 시작하지 않는다
+        self.assertEqual((m.hold or {}).get("remaining"), [555])
+
+    def test_terminate_error_holds_without_auto_release(self):
+        """끝내기 자체가 예외를 내면 남았는지 모르므로 다음 작업을 보류하고 자동으로 풀지 않는다."""
+        boom = mock.patch.object(JobManager, "_terminate", staticmethod(mock.Mock(side_effect=OSError("kill 실패"))))
+        boom.start()
+        self.addCleanup(boom.stop)
+        m = self.manager(lambda cmd: {"forever": True} if cmd[-1] == "alpha2025x" else {"code": 0, "stdout": passed_out(cmd[-1])})
+        m.hold_interval = 0.05
+        m._progress = mock.Mock(side_effect=RuntimeError("progress boom"))
+        a = m.submit_citekey("alpha2025x")
+        b = m.submit_citekey("beta2024y")
+        self.assertTrue(self.done(m, a["id"]))
+        self.assertIsNone(m.proc)
+        time.sleep(0.5)
+        self.assertEqual(m.get(b["id"])["status"], "queued")
+        self.assertFalse(m.hold["auto_release"])
+        self.assertIn("kill 실패", m.get(a["id"])["processes"]["error"])
+
+    def test_error_after_leader_ended_still_holds(self):
+        """취소 때 첫 끝내기가 리더를 끝낸 뒤 자손 확인에서 예외를 내도(리더 poll은 이미 끝남) 다음 작업을 보류하고 자동으로 풀지 않는다(Codex 검토 5 M1)."""
+        def end_then_fail(proc, grace=30, leader=None):
+            proc.terminate()
+            raise OSError("자손 확인 실패")
+        p = mock.patch.object(JobManager, "_terminate", staticmethod(end_then_fail))
+        p.start()
+        self.addCleanup(p.stop)
+        m = self.manager(lambda cmd: {"forever": True} if cmd[-1] == "alpha2025x" else {"code": 0, "stdout": passed_out(cmd[-1])})
+        m.hold_interval = 0.05
+        a = m.submit_citekey("alpha2025x")
+        b = m.submit_citekey("beta2024y")
+        helpers.wait_for(lambda: m.get(a["id"])["status"] == "running" and m.proc is not None)
+        m.cancel(a["id"])
+        self.assertTrue(self.done(m, a["id"]))
+        time.sleep(0.5)
+        self.assertEqual(m.get(b["id"])["status"], "queued")                  # 자손이 남았는지 모르는 동안 다음 작업을 시작하지 않는다
+        self.assertFalse((m.hold or {}).get("auto_release", True))
+        self.assertIn("자손 확인 실패", m.get(a["id"])["processes"]["error"])
 
 
 class StatusSnapshotTests(JobTestBase):

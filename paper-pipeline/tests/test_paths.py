@@ -93,6 +93,7 @@ class ValueTests(unittest.TestCase):
         if guides.is_relative_to(home):                                                   # ~ 허용(임시 폴더가 홈 아래일 때만 확인할 수 있다)
             self.assertEqual(wp.Paths().guide_dir({"guide_dir": "~/" + guides.relative_to(home).as_posix()}), guides)
 
+    @unittest.skipIf(os.name == "nt", "주간 학습은 macOS·Linux 전용")
     def test_weekly_temp_paths_stay_in_temp(self):
         """weekly_paper.Paths(임시 …)의 모든 위치가 임시 아래이고, 실제로 쓰는 파일도 거기에만 생긴다."""
         with tempfile.TemporaryDirectory(prefix="paths-") as d:
@@ -148,9 +149,10 @@ class LibraryTests(unittest.TestCase):
         shutil.copy(paths.EXAMPLES / "settings.yaml", self.lib / "config")
 
     def run_py(self, code, lib=None):
+        """-X utf8: paper-run.bat·start.bat처럼 UTF-8 모드로(Windows 파이프의 cp1252로 한글을 못 찍지 않게)."""
         env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")} | {"PAPER_STUDY_LIBRARY": str(lib or self.lib)}
         before = sorted(self.lib.parent.rglob("*"))
-        r = subprocess.run([sys.executable, "-B", "-c", f"import sys; sys.path.insert(0, {str(SCRIPTS)!r})\n{code}"], env=env, cwd=self.lib.parent,
+        r = subprocess.run([sys.executable, "-B", "-X", "utf8", "-c", f"import sys; sys.path.insert(0, {str(SCRIPTS)!r})\n{code}"], env=env, cwd=self.lib.parent,
                            capture_output=True, text=True, encoding="utf-8", timeout=120)
         self.assertEqual(sorted(self.lib.parent.rglob("*")), before)                      # 새 파일 없음
         return r

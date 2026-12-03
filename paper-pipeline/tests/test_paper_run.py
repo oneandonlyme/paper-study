@@ -3,6 +3,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import re
 import tempfile
 import time
@@ -118,6 +119,14 @@ def make_pdf(path):
     doc.save(path)
 
 
+# 1단계에서 Codex가 pages.txt를 읽는 명령(가짜). Windows는 정해진 PowerShell 꼴만 통과한다(paper_run.windows_read_ok)
+STAGE1_READ = "Get-Content -Encoding utf8 -LiteralPath pages.txt" if os.name == "nt" else "/bin/zsh -lc 'cat pages.txt'"
+
+
+def yaml_path(p):
+    """노트 frontmatter의 큰따옴표 안에 넣을 경로(Windows의 \\U 같은 역슬래시가 YAML 이스케이프로 읽히지 않게)."""
+    return json.dumps(str(p))[1:-1]
+
 class Models:
     """모의 모델. 호출 순서·횟수를 기록한다. 동작은 속성으로 바꾼다."""
 
@@ -126,7 +135,7 @@ class Models:
         self.compare_mismatches = lambda r: []
         self.spin = lambda: SPIN_OK
         self.reread = lambda prompt, note: note
-        self.stage1_commands = ["/bin/zsh -lc 'cat pages.txt'"]
+        self.stage1_commands = [STAGE1_READ]
         self.fail_on = None                     # (종류, 예외)
         self.compare_refs = None                # None = 노트의 필수 비교 위치 전부
         self.recheck_checked = None             # None = 요청한 점검 대상 전부
@@ -192,7 +201,7 @@ class PaperRunTest(unittest.TestCase):
         make_pdf(self.pdf)
         (cache / CK / "pass1.json").write_text(json.dumps({"citekey": CK, "relevance": 3, "depth": "skip"}), "utf-8")
         (cache / CK / "meta.json").write_text(json.dumps({"citekey": CK, "title": "GARBLE"}), "utf-8")
-        self.note = NOTE.replace("PDFPATH", str(self.pdf)).replace("R1PAGE", "2")
+        self.note = NOTE.replace("PDFPATH", yaml_path(self.pdf)).replace("R1PAGE", "2")
         self.models = Models(self.note)
         patches = [mock.patch.object(pr, k, v) for k, v in
                    (("RUNS", self.runs), ("OUT_RUNS", self.out), ("CACHE", cache), ("NOTES_DIR", self.notes),
@@ -326,7 +335,7 @@ class PaperRunTest(unittest.TestCase):
         self.assertIn("status: draft", new)
         self.assertIn("  rounds: 1", new)
         self.assertNotEqual(Path(out["note"]).resolve(), src.resolve())
-        self.assertEqual(st["independence"]["notes_checked_absent"][0].split("/")[-1], "input.md")
+        self.assertEqual(Path(st["independence"]["notes_checked_absent"][0]).name, "input.md")
 
     def test_reread_outside_targets_fails(self):
         self.models.compare_mismatches = lambda r: [MISMATCH]
@@ -363,7 +372,7 @@ class PaperRunTest(unittest.TestCase):
         self.assertEqual(self.state(out["run_id"])["failure"]["code"], "integrity")
 
     def test_stage1_reading_outside_workdir_fails(self):
-        self.models.stage1_commands = ["/bin/zsh -lc 'cat pages.txt'", "/bin/zsh -lc 'cat ../../notes/x.md'"]
+        self.models.stage1_commands = [STAGE1_READ, "/bin/zsh -lc 'cat ../../notes/x.md'"]
         code, out = self.main("read", CK)
         self.assertEqual(code, 2)
         st = self.state(out["run_id"])
@@ -376,13 +385,13 @@ class PaperRunTest(unittest.TestCase):
         for place in (s["papers_dir"], s["records_dir"], s["results_dir"], s["results_dir"] / "runs", s["notes_dir"], s["web_dir"], *s["written"], "/Volumes/", "/mnt/", "/media/"):
             self.assertIn(str(place), pr.STAGE1_FORBIDDEN)
         self.assertNotIn("library", pr.STAGE1_FORBIDDEN)                                   # 정상 명령이 걸리지 않게 낱말은 넣지 않는다
-        self.models.stage1_commands = ["/bin/zsh -lc 'cat pages.txt'", "/bin/zsh -lc 'cat /mnt/data/notes/x.txt'"]
+        self.models.stage1_commands = [STAGE1_READ, "/bin/zsh -lc 'cat /mnt/data/notes/x.txt'"]
         code, out = self.main("read", CK)
         self.assertEqual(code, 2)
         self.assertEqual(self.state(out["run_id"])["failure"]["code"], "independence")
 
     def test_near_page_fixed_without_round(self):
-        self.models.note = NOTE.replace("PDFPATH", str(self.pdf)).replace("R1PAGE", "1")   # 인용은 p.2에 있음
+        self.models.note = NOTE.replace("PDFPATH", yaml_path(self.pdf)).replace("R1PAGE", "1")   # 인용은 p.2에 있음
         code, out = self.main("read", CK)
         rr = json.loads((self.runs / out["run_id"] / "steps/read-r0.json").read_text("utf-8"))
         self.assertEqual(rr["near_page_fixes"], [{"id": "R1", "from": 1, "to": 2}])

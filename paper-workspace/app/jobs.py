@@ -673,20 +673,33 @@ class JobManager:
             leader = self._leader_identity(proc)                 # 리더 신원(PID·시작 시각·명령)
             last = 0.0
             cancelled, report = False, None
+
+            def end(again=False):
+                """하위 프로세스 트리를 끝내고 보고를 남긴다. 예외가 나면 끝냈는지 모르므로(리더가 끝난 뒤 자손 확인에서 날 수도 있다)
+                '관측 못 함' 보고로 다음 작업을 보류한다(자동으로 풀지 않음). 리더가 아직 돌면 예외를 올려 finally에서 한 번 더 끝낸다."""
+                nonlocal report
+                try:
+                    report = self._terminate(proc, leader=leader)
+                except Exception as e:
+                    report = {"own": True, "pgid": getattr(proc, "pid", None), "leader": leader, "tracked": [], "tracked_identity": {},
+                              "found_after": [], "remaining": [], "mismatched": [], "ps_ok": False, "observed": False,
+                              "error": f"{type(e).__name__}: {e}"}
+                    if not again and proc.poll() is None:
+                        raise
             try:
                 while proc.poll() is None:
                     if self.stopping:
-                        report = self._terminate(proc, leader=leader)
+                        end()
                         break
                     if job.get("cancel_requested"):
                         cancelled = True
-                        report = self._terminate(proc, leader=leader)
+                        end()
                         break
                     limit = (self.settings.translate_timeout if op_family(job_op(job)) == "translate"
                              else self.settings.job_timeout)
                     if time.monotonic() - started > limit:
                         timed_out = True
-                        report = self._terminate(proc, leader=leader)
+                        end()
                         break
                     if time.monotonic() - last >= self.poll_interval:
                         self._progress(job, stamp)
@@ -694,15 +707,17 @@ class JobManager:
                     time.sleep(min(0.2, self.poll_interval))
                 code = proc.wait()
             finally:                                         # 어떤 예외로 나가도 하위 프로세스를 남기지 않는다
-                if proc.poll() is None:
-                    report = self._terminate(proc, leader=leader)
-                paper_os.release_tree(proc)
-                self.proc = None
+                try:
+                    if proc.poll() is None:
+                        end(again=True)
+                finally:
+                    paper_os.release_tree(proc)
+                    self.proc = None
+                if report is not None:                       # 예외로 나가도 끝내지 못한 것이 있으면 다음 작업을 보류한다
+                    with self.lock:
+                        job["processes"] = {k: v for k, v in report.items() if k != "tracked_identity"}
+                    self._set_hold(job, report)
         self._progress(job, stamp)
-        if report is not None:
-            with self.lock:
-                job["processes"] = {k: v for k, v in report.items() if k != "tracked_identity"}
-            self._set_hold(job, report)
         self._finish(job, code, out_path.read_text(encoding="utf-8", errors="replace"),
                      err_path.read_text(encoding="utf-8", errors="replace"), timed_out, cancelled)
 

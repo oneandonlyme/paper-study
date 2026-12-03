@@ -315,7 +315,7 @@ class AskRunTests(unittest.TestCase):
 
         def fake_run(argv, cwd, stdin_text, log_path, timeout, max_out, max_err):
             seen.update(argv=argv, cwd=Path(cwd), stdin=stdin_text, files=list(Path(cwd).iterdir()))
-            Path(argv[argv.index("-o") + 1]).write_text(GOOD, encoding="utf-8")
+            Path(argv[argv.index("-o") + 1]).write_text(GOOD, encoding="utf-8", newline="\n")   # Codex처럼 줄 끝 그대로(Windows 글 모드는 \r\n)
             return 0, "", "model: gpt-6.1-sol\nsandbox: read-only\nuser\n…\ncodex\n…\ntokens used\n1,234\n"
 
         with mock.patch.object(pr, "run_cmd_bounded", side_effect=fake_run), \
@@ -330,8 +330,8 @@ class AskRunTests(unittest.TestCase):
         self.assertEqual(seen["files"], [])                              # 빈 작업 폴더(원문 파일 없음, 프롬프트는 stdin)
         for flag in ("--ephemeral", "--skip-git-repo-check"):
             self.assertIn(flag, a)
-        self.assertIn('model_reasoning_effort="low"', a)
-        self.assertIn('web_search="disabled"', a)
+        self.assertIn(pr.codex_opt("model_reasoning_effort", "low")[1], a)       # Windows codex.cmd에는 따옴표 없이(codex_opt)
+        self.assertIn(pr.codex_opt("web_search", "disabled")[1], a)
         self.assertEqual(a[a.index("project_root_markers=[]") - 1], "-c")   # 상위 AGENTS.md 탐색 차단
         disabled = [a[i + 1] for i, x in enumerate(a) if x == "--disable"]
         self.assertIn("shell_tool", disabled)
@@ -370,7 +370,7 @@ class AskRunTests(unittest.TestCase):
         for log, why in (("sandbox: read-only\nexec\nls -la in /tmp/x\n", "명령"),
                          ("sandbox: workspace-write\n", "read-only")):
             def fake_run(argv, cwd, stdin_text, log_path, timeout, max_out, max_err, log=log):
-                Path(argv[argv.index("-o") + 1]).write_text(GOOD, encoding="utf-8")
+                Path(argv[argv.index("-o") + 1]).write_text(GOOD, encoding="utf-8", newline="\n")   # Codex처럼 줄 끝 그대로(Windows 글 모드는 \r\n)
                 end = stdin_text.strip().splitlines()[-1]
                 return 0, "", f"{end}\n{log}" if "exec" in log else log
 

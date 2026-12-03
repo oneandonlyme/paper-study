@@ -3,13 +3,15 @@
 묶기 규칙(여러 실행·해설+번역·이어 하기·진행 중 먼저·최신 실패 + 앞선 통과·목록에 없음·run_id 없음·0건·20건 초과), 웹/웹 밖 횟수,
 다시 그려도 펼침·초점·스크롤 유지, 카드 ↔ 행 이동, 조회 실패, 옛 API 응답, 악성 글자. 파일은 모두 file:// 로컬이고 바깥 주소를 부르지 않는다.
 """
+import concurrent.futures
 import json
+import os
 import re
 import tempfile
 import unittest
 from pathlib import Path
 
-from test_layout import STATIC, find_chrome, run_outer
+from test_layout import STATIC, find_chrome, run_outer, scene_module
 
 SIZES = [(390, 844), (768, 1024), (1440, 900)]
 EVIL = """"><img src=x onerror="__xss=1">'"""
@@ -33,7 +35,7 @@ window.fetch = async (url) => {
   return new Response(JSON.stringify(url === "/api/jobs" ? api.jobs : url === "/api/reading" ? api.reading : api.papers), { status: 200 });
 };
 const $ = (id) => document.getElementById(id);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms) => (window.__mark?.("sleep " + ms), new Promise((r) => setTimeout(r, ms)));
 const text = (e) => e.textContent.replace(/\s+/g, " ").trim();
 const all = (root, sel) => [...root.querySelectorAll(sel)];
 const line = (e) => ({ status: e.dataset.status, who: text(e.querySelector(".who")), meta: text(e.querySelector(".meta")), bad: e.querySelector(".meta").classList.contains("bad"),
@@ -146,7 +148,7 @@ WIDE = r"""
   if (!$("topGrid").getClientRects().length) $("genMore").click();
   all($("jobs"), "details").forEach((d) => { d.open = true; });
   const wrap = document.querySelector(".table-wrap"), table = document.querySelector("table.papers");
-  const over = () => ({ doc: document.documentElement.scrollWidth - innerWidth, wrap: wrap.scrollWidth - wrap.clientWidth, jobs: $("jobs").scrollWidth - $("jobs").clientWidth,
+  const over = () => ({ doc: document.documentElement.scrollWidth - document.documentElement.clientWidth /* 세로 스크롤 막대 폭은 빼고(Linux·Windows) */, wrap: wrap.scrollWidth - wrap.clientWidth, jobs: $("jobs").scrollWidth - $("jobs").clientWidth,
     cell: all($("rows"), "td").filter((t) => t.scrollWidth > t.clientWidth + 1).length, tight: table.classList.contains("tight") });
   const lines = () => all($("rows"), 'td[data-label="PDF"] .badge, td[data-label="해설"] .badge, td[data-label="번역"] .badge').filter((e) => e.getBoundingClientRect().height > 24).length;   // 짧은 배지가 두 줄이 되도록 열이 눌리지 않는다
   const type = async (v) => { $("q").value = v; $("q").dispatchEvent(new Event("input", { bubbles: true })); await sleep(100); return over(); };
@@ -189,23 +191,17 @@ def run_scene(script, sizes=SIZES, scene=""):
     with tempfile.TemporaryDirectory(prefix="pw-cards-", ignore_cleanup_errors=True) as tmp:
         tmp = Path(tmp)
         page = re.sub(r"<script\b[^>]*>.*?</script>\s*", "", (STATIC / "index.html").read_text("utf-8"), flags=re.S).replace('"/static/', f'"{STATIC.as_uri()}/')
-        body = ('<script type="module">const out = {vp: [innerWidth, innerHeight]}; addEventListener("error", (e) => { out.error = e.message; });'
-                'addEventListener("unhandledrejection", (e) => { out.error = String(e.reason && e.reason.stack || e.reason); });\ntry {' + script
-                + '} catch (e) { out.error = String(e && e.stack || e); }\nparent.postMessage(JSON.stringify(out), "*");</script>')
-        body = body.replace("__MODULE__", (STATIC / "js" / "list.js").as_uri()).replace("__SCENE__", scene).replace("__KEYS__", json.dumps(WIDE_KEYS))
+        body = scene_module(script).replace("__MODULE__", (STATIC / "js" / "list.js").as_uri()).replace("__SCENE__", scene).replace("__KEYS__", json.dumps(WIDE_KEYS))
         (tmp / "page.html").write_text(page.replace("</body>", COMMON.replace("__EVIL__", json.dumps(EVIL).replace("</", "<\\/")) + body + "</body>"), "utf-8")
-        for k in range(8):                                                     # Mac이 바쁘면 iframe이 뜨기 전에 가상 시간이 끝나 결과가 통째로 빠진다(실패한 결과는 다시 하지 않는다)
-            res = run_outer(find_chrome(), tmp, ("--allow-file-access-from-files", "--virtual-time-budget=90000", f"--user-data-dir={tmp / f'profile{k}'}"), sizes)
-            if len(res) == len(sizes):
-                break
-    return res
+        return run_outer(find_chrome(), tmp, sizes=sizes)
 
 
 @unittest.skipUnless(find_chrome(), "Chrome 없음")
 class JobCardTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.res = [r for size in SIZES for r in run_scene(MAIN, [size]).values()]   # 초점이 iframe끼리 옮겨 다니지 않게 크기마다 따로
+        with concurrent.futures.ThreadPoolExecutor(len(SIZES)) as pool:       # 초점이 iframe끼리 옮겨 다니지 않게 크기마다 따로(실제 시간이라 함께 돌린다)
+            cls.res = [r for got in pool.map(lambda size: run_scene(MAIN, [size]), SIZES) for r in got.values()]
 
     def each(self):
         self.assertEqual([tuple(r["vp"]) for r in self.res], SIZES)
@@ -307,11 +303,12 @@ class JobCardTests(unittest.TestCase):
 @unittest.skipUnless(find_chrome(), "Chrome 없음")
 class WideIdTests(unittest.TestCase):
     """긴 citekey가 있어도 문서·표 칸·작업 칸이 옆으로 밀리지 않고, 보통 글의 표 배치는 그대로다(tight 없음).
-    폭이 바뀔 때 다시 맞추는 것(ResizeObserver)은 가상 시간에서 돌지 않아 보지 않는다."""
+    폭이 바뀔 때 다시 맞추는 것(ResizeObserver)은 이 시험에서 보지 않는다."""
 
     def test_nothing_moves_sideways(self):
         from app.catalog import valid_citekey
-        self.assertTrue(all(valid_citekey(ck) for ck in WIDE_KEYS), "허용 길이의 citekey로 잰다")
+        if os.name != "nt":                                                     # Windows 상한(50자)보다 긴 macOS·Linux 상한의 키로 잰다(더 엄하다)
+            self.assertTrue(all(valid_citekey(ck) for ck in WIDE_KEYS), "허용 길이의 citekey로 잰다")
         self.assertEqual([len(ck) for ck in WIDE_KEYS[:2]] + [len(WIDE_KEYS[2].encode("utf-8"))], [84, 100, 200])
         res = run_scene(WIDE, WIDE_SIZES)
         self.assertEqual(sorted(res), sorted(f"{w}x{h}" for w, h in WIDE_SIZES))

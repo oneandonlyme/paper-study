@@ -54,7 +54,7 @@ def main(argv):
     except Exception as e:
         traceback.print_exc()                              # 원문은 화면에만
         slog.error(e, "start")
-        print(f"\n[멈춤] 켜지 못했습니다({type(e).__name__}). install.bat을 다시 실행해 보고, 계속되면 {slog.LOG.name} 파일을 보낸 사람에게 보내세요.", file=sys.stderr)
+        print(f"\n[멈춤] 켜지 못했습니다({type(e).__name__}). install.bat을 다시 실행해 보고, 계속되면 README의 '자주 나는 문제' 절을 보세요(기록은 {slog.LOG.name}).", file=sys.stderr)
         return 1
     slog.write("start", "STOPPED", exit=code)
     return code

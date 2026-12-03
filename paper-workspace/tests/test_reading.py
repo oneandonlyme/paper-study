@@ -337,7 +337,8 @@ class VaultTests(Base):
             reading.my_records(self.settings, CK)
         self.assertTrue(opened)
         for p in opened:                                                                      # 두 폴더와 그 바로 아래 파일만 연다
-            self.assertIn(p, {str(self.analysis), str(self.weekly), f"{CK}-explain.md"})
+            self.assertIn(p, {str(self.analysis), str(self.weekly), f"{CK}-explain.md",          # Windows는 dir_fd가 없어 바로 아래 파일을 전체 경로로 연다
+                              str(self.analysis / f"{CK}-explain.md"), str(self.weekly / f"{CK}-explain.md")})
 
     def test_links_special_big_bad_encoding(self):
         outside = self.env.root / "outside.md"
@@ -349,18 +350,20 @@ class VaultTests(Base):
         os.link(outside, f)
         self.assertEqual(self.status()[0]["memo"][0], "unreadable")                            # 하드 링크
         f.unlink()
-        os.mkfifo(f)
-        self.assertEqual(self.status()[0]["memo"][0], "unreadable")
-        f.unlink()
+        if hasattr(os, "mkfifo"):
+            os.mkfifo(f)
+            self.assertEqual(self.status()[0]["memo"][0], "unreadable")
+            f.unlink()
         f.write_text(EXPLAIN.format(ck=CK, memo="가" * 100_000), encoding="utf-8")
         st, texts = self.status()
         self.assertIn("256 KiB", st["memo"][1])
         f.write_bytes(b"\xff\xfe" + EXPLAIN.format(ck=CK, memo="x").encode())
         self.assertIn("UTF-8", self.status()[0]["memo"][1])
-        f.chmod(0)
-        self.addCleanup(f.chmod, 0o600)
-        self.assertEqual(self.status()[0]["memo"][0], "unreadable")
-        self.assertEqual(self.status()[1], [])
+        if os.name != "nt":                                                                   # Windows에는 읽기를 막는 권한 비트가 없다
+            f.chmod(0)
+            self.addCleanup(f.chmod, 0o600)
+            self.assertEqual(self.status()[0]["memo"][0], "unreadable")
+            self.assertEqual(self.status()[1], [])
         self.assertNotIn(str(self.env.root), json.dumps(self.status()[0], ensure_ascii=False))   # 이유에 경로를 넣지 않는다
 
     def test_linked_folders_are_refused(self):
@@ -381,6 +384,7 @@ class VaultTests(Base):
         self.analysis.rename(moved)
         self.assertEqual(self.status()[0]["memo"][0], "none")                                   # 폴더가 없다
 
+    @unittest.skipIf(os.name == "nt", "Windows에는 POSIX 권한 비트가 없어 폴더·파일을 읽기·쓰기 못 하게 만들 수 없다")
     def test_each_folder_has_its_own_state(self):                             # 한 폴더가 없으면 다른 폴더의 "읽을 수 없음"이 "없음"으로 보였다
         self.weekly.rmdir()
         self.analysis.chmod(0)

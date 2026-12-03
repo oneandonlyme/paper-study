@@ -101,6 +101,7 @@ class MoveTests(RecordBase):
                 self.file.unlink()
                 (self.dir / next(iter(kept))).unlink()
 
+    @unittest.skipIf(os.name == "nt", "Windows에는 POSIX 권한 비트가 없어 폴더·파일을 읽기·쓰기 못 하게 만들 수 없다")
     def test_unreadable_file_is_moved(self):
         self.file.write_bytes(b"[1, 2]")
         self.file.chmod(0)
@@ -272,6 +273,7 @@ class TempNameTests(RecordBase):
 class BlockedTests(RecordBase):
     """J3: 보관하지 못하면 실행기를 시작하지 않고 기록 파일을 쓰지 않는다."""
 
+    @unittest.skipIf(os.name == "nt", "Windows에는 POSIX 권한 비트가 없어 폴더·파일을 읽기·쓰기 못 하게 만들 수 없다")
     def test_folder_without_write_permission(self):
         for data in (b"{broken", b'["x"]'):
             for with_lock in (True, False):
@@ -321,7 +323,7 @@ class BlockedTests(RecordBase):
         target = self.env.root / "elsewhere.json"
         target.write_text(json.dumps([old_job(1)]), "utf-8")
         for name, make in {"link": lambda: self.file.symlink_to(target), "broken-link-target": lambda: (target.write_bytes(b"{"), self.file.symlink_to(target)),
-                           "dangling": lambda: self.file.symlink_to(self.env.root / "nowhere"), "folder": self.file.mkdir, "fifo": lambda: os.mkfifo(self.file)}.items():
+                           "dangling": lambda: self.file.symlink_to(self.env.root / "nowhere"), "folder": self.file.mkdir, **({"fifo": lambda: os.mkfifo(self.file)} if hasattr(os, "mkfifo") else {})}.items():
             with self.subTest(name):
                 make()
                 data = target.read_bytes()
@@ -332,6 +334,7 @@ class BlockedTests(RecordBase):
                 self.assertEqual((target.read_bytes(), (self.env.root / "nowhere").exists()), (data, False))
                 self.file.rmdir() if name == "folder" else self.file.unlink()
 
+    @unittest.skipIf(os.name == "nt", "Windows에는 POSIX 권한 비트가 없어 폴더·파일을 읽기·쓰기 못 하게 만들 수 없다")
     def test_server_still_shows_and_tells_why(self):
         self.file.write_text(json.dumps([old_job(1), "text"]), "utf-8")
         self.dir.chmod(0o500)
@@ -422,11 +425,13 @@ class NoticeTests(RecordBase):
         d = self.get()
         self.assertEqual([j["id"] for j in d["jobs"]], [old_job(1)["id"]])
         self.assertIn("2건", d["record"]["problem"])
-        self.file.chmod(0)
-        self.assertIn("Permission denied", self.get()["record"]["problem"])
-        self.file.chmod(0o600)
+        if os.name != "nt":                                                    # Windows에는 읽기를 막는 권한 비트가 없다
+            self.file.chmod(0)
+            self.assertIn("Permission denied", self.get()["record"]["problem"])
+            self.file.chmod(0o600)
         holder.shutdown()
 
+    @unittest.skipIf(os.name == "nt", "Windows에는 POSIX 권한 비트가 없어 폴더·파일을 읽기·쓰기 못 하게 만들 수 없다")
     def test_folder_that_cannot_be_listed_is_not_reported_as_fine(self):
         self.dir.chmod(0o300)
         try:
@@ -484,6 +489,8 @@ SCENES = r"""
     normal: () => { rec({}); api.jobs.jobs = [job("alpha2025", "passed", ok("EA2"))]; },
     old_api: () => { api.jobs.jobs = [job("alpha2025", "passed", ok("EA2"))]; },
     kept_empty: () => rec({ broken: KEPT }),
+    // 한글이 약 2할 넓은 글꼴(Windows의 Malgun Gothic 등)을 흉내: 글자 사이를 3px 벌린다
+    kept_wide: () => { scenes.kept(); document.head.append(Object.assign(document.createElement("style"), { textContent: "#genState { letter-spacing: 3px; }" })); },
     kept: () => { rec({ broken: KEPT }); api.jobs.jobs = [job("alpha2025", "passed", ok("EA2")), job("beta2024", "failed", { message: "x" }), job("gamma2023", "running", { run_id: "G1" })]; },
     many: () => rec({ broken: [{ name: EVIL, at: null }, { name: "jobs.json.broken-" + "9".repeat(120), at: EVIL }, ...KEPT, ...KEPT, ...KEPT] }),
     blocked: () => { api.jobs.runner = false; rec({ blocked: true, problem: `jobs.json을 남기거나 저장할 수 없음(Permission denied ${EVIL})` }); api.jobs.jobs = [job("alpha2025", "passed", ok("EA2"))]; },
@@ -491,10 +498,12 @@ SCENES = r"""
     viewer_partial: () => { api.jobs.runner = false; rec({ problem: "쓸 수 없는 항목 2건" }); api.jobs.jobs = [job("alpha2025", "passed", ok("EA2"))]; },
   };
   api.papers.papers = [paper("alpha2025", { explain: runs(["EA2", "EA1"]), translate: runs(["TA1"]) })];
+  const textW = (e) => { const c = document.createElement("canvas").getContext("2d"); c.font = getComputedStyle(e).font; return Math.round(c.measureText(e.textContent).width); };   // 실제로 쓰인 글꼴로 잰 한 줄 폭
   const look = () => ({ note: text($("jobsNote")), seen: $("jobsNote").checkVisibility(), state: text($("genState")), stateSeen: $("genState").checkVisibility() && inView($("genState")),
-    clip: $("genState").scrollHeight > $("genState").clientHeight || $("genState").scrollWidth > $("genState").clientWidth, row: rows()["alpha2025"], jobs: text($("jobs")), errors: all($("jobs"), ".error-box").map(text),
+    clip: $("genState").scrollHeight > $("genState").clientHeight || $("genState").scrollWidth > $("genState").clientWidth,
+    box: [$("genState").clientWidth, $("genState").clientHeight, $("genState").scrollWidth, $("genState").scrollHeight], textW: textW($("genState")), row: rows()["alpha2025"], jobs: text($("jobs")), errors: all($("jobs"), ".error-box").map(text),
     role: $("jobsNote").getAttribute("role"), above: $("jobsNote").compareDocumentPosition($("jobs")) & 4, img: all(document, "#jobsNote img, #jobs img").length, xss: window.__xss === undefined, title: all($("rows"), "[title*=작업]").length,
-    over: document.documentElement.scrollWidth - innerWidth, gen: Math.round(document.querySelector(".gen-more").getBoundingClientRect().height), top: Math.round($("papersTitle").getBoundingClientRect().top) });
+    over: document.documentElement.scrollWidth - document.documentElement.clientWidth /* 세로 스크롤 막대 폭은 빼고(Linux·Windows) */, gen: Math.round(document.querySelector(".gen-more").getBoundingClientRect().height), top: Math.round($("papersTitle").getBoundingClientRect().top) });
   scenes["__SCENE__"]();
   await import("__MODULE__");
   await sleep(300);
@@ -545,12 +554,23 @@ class ScreenTests(unittest.TestCase):
         for size in (PHONES[0], (1440, 900)):
             (r,) = self.scene("kept", [size])
             if size[0] <= 760:
-                self.assertEqual(r["first"]["state"], "지난 작업 기록 따로 보관 · 진행 1건 · 최근 실패·중단 1건")
-                self.assertTrue(r["first"]["stateSeen"] and not r["first"]["clip"])
+                f = r["first"]
+                self.assertEqual(f["state"], "지난 작업 기록 따로 보관 · 진행 1건 · 최근 실패·중단 1건")
+                self.assertTrue(f["stateSeen"], f"상태 글이 화면 안에 보이지 않는다(칸 {f['box']}, 맨 위 {f['top']})")
+                self.assertFalse(f["clip"], f"상태 글이 잘린다(칸 폭·높이·글 폭·글 높이 {f['box']}, 한 줄 글 폭 {f['textW']}px)")
             self.assertEqual(r["open"]["row"]["explain"], "통과 2회", "일치하는 작업이 있어도 수를 정할 수 없다")
             self.assertIn("jobs.json.broken-20261201-090807", r["failed"]["note"])
             self.assertEqual(r["failed"]["row"]["explain"], "통과 2회")
             self.assertEqual((r["cleared"]["note"], r["cleared"]["row"]["explain"]), ("", "통과 2회 · 웹 1"))
+
+    def test_status_is_not_cut_with_a_wider_korean_font(self):
+        """접힌 칸 옆 상태 글(알림·진행·실패 수)은 글꼴이 넓어도 잘리지 않고, 목록 맨 위는 화면 높이의 20% 안이다(CI 7회차 Windows)."""
+        for r in self.scene("kept_wide", PHONES):
+            f = r["first"]
+            with self.subTest(vp=r["vp"]):
+                self.assertTrue(f["stateSeen"], f"상태 글이 화면 안에 보이지 않는다(칸 {f['box']})")
+                self.assertFalse(f["clip"], f"상태 글이 잘린다(칸 폭·높이·글 폭·글 높이 {f['box']})")
+                self.assertLessEqual(f["top"], 0.2 * r["vp"][1])
 
     def test_many_and_hostile_names(self):
         for r in self.scene("many", [PHONES[0], (1440, 900)]):

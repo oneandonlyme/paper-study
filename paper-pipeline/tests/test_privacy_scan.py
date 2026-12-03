@@ -4,8 +4,10 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -150,10 +152,47 @@ class FailClosedTests(unittest.TestCase):
         with mock.patch.object(ps, "git", return_value=b""), contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(ps.main(["commits", "main..dist", "--no-personal"]), 2)        # 검사한 커밋 0개는 통과가 아니다
 
+    def test_nothing_scanned_or_unexpected_error_is_a_run_error(self):
+        """추적 파일 0개를 '0건'(0)으로, 예기치 않은 오류를 '찾음'(1)으로 내지 않는다 → 2."""
+        for kw in ({"return_value": []}, {"side_effect": OSError(5, "읽기 실패")}):
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(ps, "tracked", **kw), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                self.assertEqual(ps.main(["--no-personal"]), 2, kw)
+            self.assertNotIn("0건", out.getvalue())
+            self.assertIn("실행 오류", err.getvalue())
+
+    def test_broken_personal_sources_are_a_run_error(self):
+        """개인 낱말을 만들다 나는 예외(형식이 틀린 설정: 목록, 잘못된 인코딩)도 종료 2와 예외 종류만(Codex 검토 5 L1)."""
+        for raw, kind in ((b"- invented\n", "AttributeError"), (b"settings_version: 2\nnotes_dir: \"\xff\xfe\"\n", "UnicodeDecodeError")):
+            with tempfile.TemporaryDirectory() as d:
+                (Path(d) / "config").mkdir()
+                (Path(d) / "config" / "settings.yaml").write_bytes(raw)
+                out, err = io.StringIO(), io.StringIO()
+                with mock.patch.object(ps, "library_path", return_value=Path(d)), mock.patch.object(ps, "tracked", return_value=[("a.md", b"x")]), \
+                        contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    self.assertEqual(ps.main([]), 2, kind)
+                self.assertEqual(err.getvalue().strip(), f"실행 오류: {kind}")
+                self.assertNotIn("0건", out.getvalue())
+
     def test_binary_utf8_text_is_checked_for_terms(self):
         data = "%PDF xmp <dc:creator>김진짜</dc:creator>".encode("utf-8") + b"\xff"
         self.assertEqual([k for _, _, k, _ in ps.scan_files([("x.pdf", data)], {"김진짜": "수집 설정"})], ["개인 낱말(수집 설정)"])
 
+
+class OutputTests(unittest.TestCase):
+    def test_result_is_printed_when_stdout_is_not_utf8(self):
+        """Windows의 파이프(CI)는 cp1252라 한국어 결과 줄을 찍다가 멈춰 0건인데도 종료 1이 났다. 0건은 0, 찾으면 1과 가린 결과가 보여야 한다."""
+        with tempfile.TemporaryDirectory() as d:
+            for name, data, code in (("paper-study/README.md", b"ok", 0), ("paper-study/메모.md", f"x {MAIL}".encode(), 1)):
+                z = Path(d) / f"{code}.zip"
+                with zipfile.ZipFile(z, "w") as f:
+                    f.writestr(name, data)
+                r = subprocess.run([sys.executable, "-B", str(paper_paths.REPO / "tools" / "privacy_scan.py"), "zip", str(z), "--no-personal"],
+                                   capture_output=True, env=dict(os.environ, PYTHONIOENCODING="cp1252"), timeout=60)
+                out = r.stdout.decode("utf-8")
+                self.assertEqual(r.returncode, code, r.stderr.decode("utf-8", "replace"))
+                self.assertIn(f"개인 정보 검사: {code}건", out)
+                self.assertNotIn(MAIL, out)
 
 class PersonalTermTests(unittest.TestCase):
     def test_terms_come_from_the_library(self):

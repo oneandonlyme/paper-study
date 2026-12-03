@@ -112,16 +112,38 @@ def run(argv, **kw):
     return subprocess.run([str(a) for a in argv], capture_output=True, text=True, encoding="utf-8", errors="replace", **kw)
 
 
+def link_stop(p):
+    return Stop("LINK", f"링크(바로 가기 폴더·정션)이거나 확인할 수 없어 쓰지 않습니다: {p} . 진짜 폴더·파일로 바꾸거나 다른 곳으로 옮기고 다시 실행하세요.")
+
+
 def refuse_links(*places):
     """쓰거나 실행할 자리가 링크·정션이면 다른 곳에 쓰거나 다른 것을 실행하게 되므로 멈춘다."""
     for p in places:
         if paper_os.is_link(p):
-            raise Stop("LINK", f"링크(바로 가기 폴더·정션)이거나 확인할 수 없어 쓰지 않습니다: {p} . 진짜 폴더·파일로 바꾸거나 다른 곳으로 옮기고 다시 실행하세요.")
+            raise link_stop(p)
+
+
+def venv_link(venv):
+    """venv 안의 링크(정션 포함) 하나. 없으면 None. macOS·Linux venv가 만드는 정상 링크(bin 바로 아래에서 bin/python과 같은 파일을 가리키는
+    python3·python3.14·𝜋thon 등, Linux의 lib64 -> lib)는 뺀다. 훑지 못하면 Stop."""
+    def fail(e):
+        raise Stop("LINK", f".venv 안을 확인할 수 없어 쓰지 않습니다({type(e).__name__}). .venv 폴더를 지우고 다시 실행하세요(자료는 library에 따로 있어 그대로입니다).")
+    for top, dirs, files in os.walk(venv, onerror=fail):
+        for name in dirs + files:
+            p = os.path.join(top, name)
+            normal = not WINDOWS and ((top == os.path.join(venv, "bin") and os.path.realpath(p) == os.path.realpath(os.path.join(venv, "bin", "python")))
+                                      or (top == str(venv) and name == "lib64" and os.path.islink(p) and os.readlink(p) == "lib"))
+            if paper_os.is_link(p) and not normal:
+                return p
+    return None
 
 
 def make_venv():
     py = venv_python()
-    refuse_links(ROOT / ".venv", py.parent, ROOT / ".venv" / "Lib", ROOT / ".venv" / "lib", ROOT / ".venv" / "pyvenv.cfg", *([py] if WINDOWS else []))
+    refuse_links(ROOT / ".venv")
+    link = venv_link(ROOT / ".venv") if (ROOT / ".venv").exists() else None    # 기존 venv를 실행하거나 pip에 넘기기 전에 안 전부(site-packages·패키지 폴더·Scripts …)
+    if link:
+        raise link_stop(link)
     if py.exists():
         r = run([py, *ISOLATED, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"])
         if r.returncode == 0 and r.stdout.strip() == f"{PYTHON[0]}.{PYTHON[1]}":
@@ -151,9 +173,9 @@ def install_packages():
         text = " ".join(tail)
         facts = {"exit": r.returncode, "part": next((f"{n}=={v}" for n, v in slog.parts().items() if f"{n}=={v}" in text), None)}
         if "THESE PACKAGES DO NOT MATCH THE HASHES" in text:
-            raise Stop("PIP_HASH", "받은 부품이 정해 둔 것과 다릅니다(해시 불일치). 설치하지 않았습니다. 보낸 사람에게 알리세요.", **facts)
+            raise Stop("PIP_HASH", "받은 부품이 정해 둔 것과 다릅니다(해시 불일치). 설치하지 않았습니다. README의 '자주 나는 문제' 절을 보세요(기록은 support-log.txt).", **facts)
         if "No matching distribution" in text and "connection" not in text.lower():
-            raise Stop("PIP_NO_MATCH", "이 컴퓨터에 맞는 부품이 없거나 받을 수 없습니다(64비트 Windows·Mac만 됩니다). support-log.txt를 보낸 사람에게 보내세요.", **facts)
+            raise Stop("PIP_NO_MATCH", "이 컴퓨터에 맞는 부품이 없거나 받을 수 없습니다(64비트 Windows, Apple 칩 macOS, glibc 2.28 이상의 x86_64·aarch64 Linux를 지원합니다). README의 '자주 나는 문제' 절을 보세요(기록은 support-log.txt).", **facts)
         raise Stop("PIP_FAILED", "부품을 받지 못했습니다. 인터넷 연결(회사·학교 망이면 pypi.org 차단 여부)을 확인하고 다시 실행하세요.", **facts)
     r = run([venv_python(), *ISOLATED, "-c", "import flask, markdown_it, mdit_py_plugins, yaml, requests, pymupdf; print(pymupdf.VersionBind if hasattr(pymupdf, 'VersionBind') else 'ok')"])
     if r.returncode != 0:
@@ -332,7 +354,7 @@ def main(argv=None):
             return 1
         traceback.print_exc()                              # 원문은 화면에만
         slog.error(e, "install")
-        print(f"\n[멈춤] 설치 중 예상하지 못한 오류가 났습니다({type(e).__name__}). 다시 실행해도 되고(자료는 그대로입니다), 계속되면 {slog.LOG.name} 파일을 보낸 사람에게 보내세요.", file=sys.stderr)
+        print(f"\n[멈춤] 설치 중 예상하지 못한 오류가 났습니다({type(e).__name__}). 다시 실행해도 되고(자료는 그대로입니다), 계속되면 README의 '자주 나는 문제' 절을 보세요(기록은 {slog.LOG.name}).", file=sys.stderr)
         return 1
     log("DONE")
     say("설치가 끝났습니다. 켜기: " + ("start.bat을 두 번 누릅니다" if WINDOWS else "./run.sh"))

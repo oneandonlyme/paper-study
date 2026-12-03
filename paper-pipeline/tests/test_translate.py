@@ -516,7 +516,7 @@ class TranslateRunTest(unittest.TestCase):
         self.assertFalse(self.runs.exists())                      # 공용 기록 위치(여기서는 대역)에 아무것도 쓰지 않았다
         self.assertFalse(self.out.exists())
         status = next((trial_out / rid).glob("status-*.md")).read_text("utf-8")
-        self.assertIn(f"--runs-dir {trial_runs.resolve()}", status)
+        self.assertIn(pr.run_hint("resume", rid, "--runs-dir", trial_runs.resolve()), status)     # Windows는 cmd.exe 인용(작은따옴표 아님)
         with self.assertRaises(SystemExit):
             self.main("resume", rid)                              # 기본 위치에는 없다
         self.fake.interrupt = None
@@ -524,6 +524,19 @@ class TranslateRunTest(unittest.TestCase):
         self.assertEqual((code, out["status"]), (0, "passed"))
         self.assertTrue((trial_out / rid / f"{CK}-ko.json").is_file())
         self.assertFalse(self.runs.exists() or self.out.exists())
+
+    def test_status_resume_command_is_quoted_for_the_users_shell(self):
+        """회귀(CI 46882527004): 시험 기록 폴더의 '이어 하기' 명령도 run_hint로 만든다. Windows에서 shlex.quote의 작은따옴표는
+        cmd.exe가 벗기지 않아 경로가 틀어진다(공백이 든 폴더면 macOS에서도 두 꼴이 갈린다)."""
+        import subprocess
+        trial_runs, trial_out = self.t / "시험 기록" / "runs", self.t / "시험 기록" / "out"
+        self.fake.interrupt = 2
+        cmd_hint = lambda *w: subprocess.list2cmdline(["paper-run.bat", *map(str, w)])     # noqa: E731  Windows의 run_hint 꼴
+        with mock.patch.object(pr, "run_hint", cmd_hint):
+            code, out = self.main("translate", CK, "--runs-dir", str(trial_runs), "--out-dir", str(trial_out))
+        self.assertEqual(code, 2)
+        status = next((trial_out / out["run_id"]).glob("status-*.md")).read_text("utf-8")
+        self.assertIn(f"`{cmd_hint('resume', out['run_id'], '--runs-dir', trial_runs.resolve())}`", status)
 
     def test_runs_dir_rules(self):
         with self.assertRaises(SystemExit) as e:
@@ -585,6 +598,7 @@ class TranslateRunTest(unittest.TestCase):
         self.assertEqual([(x["stopped"], x["cost_usd"], x["cost_unknown"]) for x in a],
                          [("error:RuntimeError", 0.25, False)] * 2)
 
+    @unittest.skipIf(sys.platform == "win32", "폴더 권한(chmod)으로 쓰기를 막는 재현은 POSIX만 된다")
     def test_raw_save_failure_is_recorded(self):
         # raw 저장 실패(여기서는 raw 폴더를 쓰기 금지로 바꿈)도 받은 응답의 비용과 함께 회차로 남긴다
         locked = []
@@ -774,6 +788,7 @@ def _alive(pid):
     return bool(r.stdout.strip()) and not r.stdout.strip().startswith("Z")
 
 
+@unittest.skipIf(sys.platform == "win32", "자손 회수 재현은 POSIX 프로세스 그룹(killpg·SIGALRM)으로 한다. Windows는 Job으로 끝낸다(test_paper_os WindowsTreeTests)")
 class ReapDescendantsTest(unittest.TestCase):
     """출력 상한·시간 초과·취소로 CLI를 끝낼 때 자손까지 회수한다. 이 컴퓨터의 python 하위 프로세스로 재현한다
     (네트워크·모델 없음). 자손 PID는 리더가 파일에 적고, 시험이 끝나면 남은 것이 있어도 그 PID만 정리한다."""
