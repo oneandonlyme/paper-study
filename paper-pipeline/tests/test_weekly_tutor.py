@@ -228,12 +228,14 @@ class ProgressTests(Base):
         f = self.rec / "exports" / "tutor-export.jsonl"
         f.parent.mkdir(parents=True)
         mine = json.dumps({"at": "2026-12-13T09:00:00", "kind": "tutor-note", "run_id": SID, "citekey": "toyC2023not", "action": "exported"})
-        f.write_text("x" * 50 + "\n" + mine + "\n", encoding="utf-8")
-        whole = len(mine.encode()) + 1                                            # 읽기 시작 = 내 줄의 첫 바이트(앞 바이트가 줄바꿈)
-        with mock.patch.object(wt, "LOG_TAIL_BYTES", whole):
-            self.assertEqual(wt._exported_at(self.rec, "toyC2023not", SID), ("2026-12-13T09:00:00", "truncated"))
-        with mock.patch.object(wt, "LOG_TAIL_BYTES", whole - 1):                 # 내 줄 가운데서 시작 → 부분 줄이라 버림(손상 아님)
-            self.assertEqual(wt._exported_at(self.rec, "toyC2023not", SID), (None, "truncated"))
+        for eol in ("\n", "\r\n"):                                              # 바이트로 쓴다: write_text는 Windows에서 \n을 \r\n으로 바꿔 바이트 수가 어긋난다(#101)
+            with self.subTest(eol=eol):
+                f.write_bytes(("x" * 50 + eol + mine + eol).encode())
+                whole = len((mine + eol).encode())                                # 읽기 시작 = 내 줄의 첫 바이트(앞 바이트가 줄바꿈)
+                with mock.patch.object(wt, "LOG_TAIL_BYTES", whole):
+                    self.assertEqual(wt._exported_at(self.rec, "toyC2023not", SID), ("2026-12-13T09:00:00", "truncated"))
+                with mock.patch.object(wt, "LOG_TAIL_BYTES", whole - 1):         # 내 줄 가운데서 시작 → 부분 줄이라 버림(손상 아님)
+                    self.assertEqual(wt._exported_at(self.rec, "toyC2023not", SID), (None, "truncated"))
 
     def test_export_log_lines_that_are_not_objects_are_damaged(self):
         """Codex 재검토 R2: 빈 줄은 건너뛰고, 해석한 값이 객체가 아니면(null 포함) damaged."""

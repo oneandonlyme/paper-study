@@ -1,4 +1,4 @@
-"""시험용: import하면 자료 폴더를 빈 임시 폴더로 바꾸고(사용자의 자료를 읽거나 쓰지 않는다) PATH에서 진짜 claude·codex를 뺀다(모델을 부르지 않게).
+"""시험용: import하면 자료 폴더를 빈 임시 폴더로 바꾸고(사용자의 자료를 읽거나 쓰지 않는다) PATH에서 진짜 claude·codex를 뺀다(모델을 부르지 않게. 같은 폴더의 node 등은 남긴다).
 시험은 코드보다 이것을 먼저 import한다."""
 import atexit
 import os
@@ -21,8 +21,32 @@ if os.name == "nt":
     paper_os.trust(tempfile.gettempdir())
     # 제품의 실행기(.bat의 PYTHONUTF8·-X utf8)와 서버(server.main → utf8_stdio)처럼, 시험이 띄우는 하위 Python(가짜 paper_run 등)도 UTF-8로
     os.environ["PYTHONUTF8"] = "1"
-os.environ["PATH"] = os.pathsep.join(d for d in os.environ.get("PATH", os.defpath).split(os.pathsep)
-                                     if not any(os.path.lexists(os.path.join(d, n + x)) for n in ("claude", "codex") for x in ("", ".exe", ".cmd", ".bat", ".com")))
+AI_CLIS = ("claude", "codex")
+
+
+def without_ai(d):
+    """d에서 claude·codex만 뺀 대역 폴더(링크). 같은 폴더의 node 등은 그대로 찾는다(nvm bin에 함께 있다)."""
+    s = tempfile.mkdtemp(prefix="paper-study-test-bin-")
+    atexit.register(shutil.rmtree, s, ignore_errors=True)
+    if os.name == "nt":
+        return s    # Windows는 예전처럼 통째로 뺀다: npm.cmd 같은 것은 자기 폴더 기준으로 돌아 링크하면 깨지고, node는 보통 다른 폴더에 있다
+    try:
+        d = os.path.abspath(d)                                  # 상대 PATH 칸도 링크가 대역 폴더 기준으로 풀리지 않게
+        names = os.listdir(d)
+    except OSError:
+        return s                                                # 못 읽으면 예전처럼 통째로 뺀 것과 같다
+    for name in names:
+        if os.path.splitext(name)[0].lower() not in AI_CLIS:    # claude.ps1처럼 다른 확장자도 뺀다
+            try:
+                os.symlink(os.path.join(d, name), os.path.join(s, name))
+            except OSError:
+                pass                                            # 링크하지 못한 명령만 빠진다(예전처럼)
+    return s
+
+
+os.environ["PATH"] = os.pathsep.join(
+    without_ai(d) if any(os.path.lexists(os.path.join(d, n + x)) for n in AI_CLIS for x in ("", ".exe", ".cmd", ".bat", ".com")) else d
+    for d in os.environ.get("PATH", os.defpath).split(os.pathsep))
 
 
 def real_path(fd):

@@ -190,6 +190,27 @@ class LibraryTests(Base):
                          set(self.install.SETTINGS_FILES))
         self.assertTrue({"curriculum.yaml", "sources"} <= {p.name for p in paths.EXAMPLES.iterdir()})
 
+    @unittest.skipIf(os.name == "nt", "Windows는 링크 권한이 없을 수 있고, node와 claude가 보통 다른 폴더에 있다")
+    def test_test_library_hides_ai_clis_but_keeps_node(self):
+        """시험 PATH: claude·codex와 같은 폴더(nvm bin)에 있는 node는 찾고, claude·codex는 찾지 못한다(#101)."""
+        bin_dir = self.dir / "bin"
+        bin_dir.mkdir()
+        for name in ("claude", "codex", "node"):
+            (bin_dir / name).write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+            (bin_dir / name).chmod(0o755)
+        code = ("import json, os, shutil, sys; sys.path.insert(0, sys.argv[1]); import test_library; "   # 대역 폴더는 끝날 때 지워지니 안에서 따라간다
+                "w = [shutil.which(n) for n in ('claude', 'codex', 'node')]; print(json.dumps(w + [w[2] and os.path.realpath(w[2])]))")
+        for path in (str(bin_dir), "bin"):                    # 절대 경로, 상대 경로(작업 폴더 기준) PATH 칸
+            with self.subTest(path=path):
+                r = subprocess.run([sys.executable, "-I", "-c", code, str(paths.REPO / "config")], capture_output=True, text=True,
+                                   env={**os.environ, "PATH": path}, cwd=self.dir, timeout=60)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                claude, codex, node, real = json.loads(r.stdout)
+                self.assertEqual((claude, codex), (None, None))
+                self.assertIsNotNone(node)
+                self.assertEqual(real, str((bin_dir / "node").resolve()))
+                self.assertNotEqual(os.path.dirname(node), str(bin_dir))   # 원래 폴더는 PATH에서 빠지고 대역 폴더로 찾는다
+
     def test_registry_is_made_in_the_set_records_dir(self):
         """records_dir를 정하면 설치가 그 폴더(이미 검사한 자리)에 빈 등록부를 새 파일로 만든다(있으면 그대로)."""
         lib, records = self.dir / "자료", self.dir / "밖 기록"
