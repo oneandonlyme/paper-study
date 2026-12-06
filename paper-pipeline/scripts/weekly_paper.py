@@ -10,8 +10,9 @@ macOS·Linux만(Windows에서는 멈춘다). 커리큘럼이 없으면 "꺼져 �
   guide [--week N] [--out DIR] [--new-version] [--skeleton]
                             이번 주(월요일 기준) 안내를 만든다. 노트 상태에 따라 full·reading-only·skeleton.
                             그 주 안내 파일이 이미 있으면 만들지 않는다(--new-version이면 " v2"로 새 파일)
+                            <자료 폴더>/config/weekly-tutor.yaml이 있으면 0절 뒤에 "이번 주 7일 계획 (튜터)" 절(링크, 모델 없음, weekly_tutor.py)
   check <안내.md>           저장된 안내의 점검(frontmatter, 7절 구조, 산문 근거·쪽·숫자 규칙). 모델 호출 없음
-  status                    주차별 PDF·준비·안내 상태
+  status                    주차별 PDF·준비·안내 상태. weekly-tutor.yaml이 있으면 주차마다 tutor(튜터 진행, 읽기만, weekly_tutor.py)
   fetch --week N            공식 공개 경로(pdf_urls)에서 PDF를 받는다(robots.txt 준수, 기존 파일은 건드리지 않음).
                             자동화는 이 명령을 부르지 않는다(사용자가 수동 실행). 받은 뒤 쪽수·arXiv 판 표시를 기록한다
   공통: --today YYYY-MM-DD(오늘 날짜 대신 쓸 날짜. 기본은 Asia/Seoul 오늘)
@@ -48,7 +49,8 @@ guide_check(결정적, 모델 없음. check_prose)
   잠금: <기록 폴더>/weekly/lock에 paper_os.lock(flock LOCK_EX|LOCK_NB). 프로세스가 죽으면 커널이 풀어 stale 잠금이 없다. 파일에는 마지막 소유자(pid·명령·시각)만 남는다
   안내 파일은 임시 파일에 다 쓴 뒤 os.link로 공개한다(미완성 파일·덮어쓰기 없음). 산문 원본(prose/)을 먼저 저장한다
   prepare는 paper_run을 새 프로세스 그룹으로 실행하고 시간 초과 때 그룹 전체를 종료한다. 시도 횟수는 시작 기록 기준이다
-  읽기 전용: <기록 폴더>/runs/, <기록 폴더>/<citekey>/, <결과 폴더>/runs/, PDF 폴더(fetch는 새 파일만 추가), curriculum.yaml
+  읽기 전용: <기록 폴더>/runs/, <기록 폴더>/<citekey>/, <결과 폴더>/runs/, PDF 폴더(fetch는 새 파일만 추가), curriculum.yaml,
+    weekly-tutor.yaml과 (그 파일이 있을 때 status만) <웹 상태 폴더>/tutor/sessions/, <기록 폴더>/exports/tutor-export.jsonl
   위치: 기록·결과·PDF·노트 폴더는 설정(settings.yaml)에서, 안내 속 상대 경로는 그 폴더들의 공통 상위 폴더(BASE) 기준이다
 
 이어 하기 정책(prepare): 실패 코드 model_call_failed·model_timeout, 상태 interrupted, 또는 1시간 넘게 갱신이 없는 running만
@@ -79,6 +81,7 @@ import extract_pdf
 from check_quotes import load_pages
 from common import LIBRARY, NOTES, PAPERS, RECORDS, SETTINGS, config_file, paper_os, read_note
 from pass1_pages import select as pass1_select
+import weekly_tutor
 
 HERE = Path(__file__).resolve()
 ROOT = HERE.parent.parent                      # paper-pipeline
@@ -120,6 +123,8 @@ class Paths:
         self.papers = PAPERS if workspace is None else self.workspace / "papers"
         self._notes = Path(SETTINGS["notes_dir"]) if workspace is None else self.workspace / "notes"   # guide_dir가 비었을 때의 상위
         self.curriculum = Path(curriculum) if curriculum else config_file("curriculum.yaml")
+        self.web = Path(SETTINGS["web_dir"]) if workspace is None else self.workspace / "web"          # 튜터 진행(status가 읽기만)
+        self.tutor_plan = config_file("weekly-tutor.yaml") if workspace is None else self.workspace / "weekly-tutor.yaml"   # 있으면 7일 계획
         self.prompt = self.root / "config" / "prompts" / "guide.md"
         self.paper_run = self.root / "scripts" / "paper_run.py"
         self._guide_dir = Path(guide_dir) if guide_dir else None
@@ -940,6 +945,7 @@ def render_guide(cur, entry, today, variant, vreason, src, note, pages, p1, pros
             f"| 분량·난이도·읽을 범위 | {clean(entry.get('load', ''))} · 읽을 범위: {clean(entry.get('read_scope', '전체'))} |",
             f"| 검증 노트 | {clean(note_state)} |",
             f"| 이 논문을 고른 이유 [해석] | {clean(entry.get('reason', ''))} |", ""]
+    out += weekly_tutor.plan_lines(P.tutor_plan, entry, pdf_exists)    # 설정 파일이 없으면 빈 목록(안내 글이 지금과 같다)
     # 1절
     out += ["## 1. 쉬운 요약", ""]
     if prose:
@@ -1301,7 +1307,7 @@ def cmd_status(cur, today):
         s = prep_status(cur, w)
         rows.append({"week": w["week"], "monday": w["monday"].isoformat(), "stage": w["stage"], "citekey": w["citekey"],
                      "pdf": s["pdf"], "prepare": s["state"], "run_id": s["run_id"], "detail": s["detail"],
-                     "guides": existing_guides(gdir, w)})
+                     "guides": existing_guides(gdir, w)} | weekly_tutor.status_field(P.tutor_plan, w, today, P.web, P.cache))
     return {"today": today.isoformat(), "current_week": cw["week"] if cw else None, "start_monday": cur["start_monday"].isoformat(),
             "guide_dir": str(gdir), "lock": lock_holder(), "progress_lines": len(read_progress()), "weeks": rows}, 0
 

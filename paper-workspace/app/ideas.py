@@ -44,6 +44,7 @@ from . import catalog, related
 from .config import paper_os
 from .assistant import FAILURE_LABEL, AssistantRunner, _clean_tokens, _num, _s, now_iso
 from .jobs import JobError, JobManager, RunnerBusy, ensure_real_dir, open_nofollow, parse_output
+from .modelprefs import ModelPrefs
 from .openalex import RelatedError
 
 FORMAT = "paper-ideas/1"
@@ -386,7 +387,7 @@ class IdeasRunner:
     def limits(self):
         s = self.settings
         return {"max_papers": s.ideas_max_papers, "timeout_seconds": s.ideas_timeout, "daily_calls": s.ideas_daily_calls,
-                "daily_cost_usd": s.ideas_daily_cost_usd, "model": s.ideas_model, "related_max": s.ideas_related_max,
+                "daily_cost_usd": s.ideas_daily_cost_usd, "model": ModelPrefs(s).pick("ideas")[0], "related_max": s.ideas_related_max,
                 "counts": list(COUNTS), "reading_max_papers": s.reading_max_papers}
 
     def status(self):
@@ -494,13 +495,14 @@ class IdeasRunner:
             chosen.append(ck)
         papers, titles = zip(*(self._paper(ck) for ck in chosen))
         rel, per, warns = self._related(chosen)
-        request = {"papers": list(papers), "related": rel, "count": count, "model": s.ideas_model, "use_rq": use_rq is True}
-        return self._launch(request, chosen, {
+        model, source = ModelPrefs(s).request("ideas")                  # 설정 화면의 아이디어 줄(없으면 ideas_model)
+        request = {"papers": list(papers), "related": rel, "count": count, "use_rq": use_rq is True} | model
+        return self._launch(request, chosen, {"model_source": source,
             "count": count, "use_rq": use_rq is True,
             "papers": [{"label": f"P{k}", "citekey": ck, "title": one_line(t, 300) or ck,
                         "explain_run": p["explain_run"], "translate_run": p["translate_run"], "related_cache": per.get(f"P{k}", 0)}
                        for k, (ck, t, p) in enumerate(zip(chosen, titles, papers), 1)],
-            "related_count": len(rel), "warnings": warns})
+            "related_count": len(rel), "warnings": warns + source.get("warnings", [])})   # 모델 설정 대체 경고도 결과 화면에
 
     def _launch(self, request, chosen, fields, kind=None, cmd=None):
         """(종류와 관계없이) 상한 확인 → 호출 직전 예약 → 시작. fields는 기록에 더할 칸(논문·내 글·빈틈 등), cmd는 (paper_run 명령, 더할 인자)."""
@@ -521,7 +523,7 @@ class IdeasRunner:
                 raise JobError(f"오늘 아이디어의 확인된 비용 ${u['cost_usd']}이(가) 상한 ${s.ideas_daily_cost_usd}에 이르렀습니다.", 429)
             rid = self.store.new_id()
             rec = {"format": FORMAT, "id": rid, "created": now_iso(), "ended": None, "status": "pending", "counted": True,
-                   "model": s.ideas_model, "models": [], "main_model": None, "text": None, "check": None, "cost_usd": None, "cost_unknown": True,
+                   "model": request["model"], "effort": request.get("effort"), "models": [], "main_model": None, "text": None, "check": None, "cost_usd": None, "cost_unknown": True,
                    "model_seconds": None, "wall_seconds": None, "tokens": None, "context": None, "failure": None,
                    "message": "만드는 중(호출 예약됨)", "processes": None, "limits": self.limits()} | fields
             if kind:

@@ -17,6 +17,7 @@ from . import reading
 from .config import config_file
 from .ideas import COUNTS, READING_KINDS, summary
 from .jobs import JobError
+from .modelprefs import ModelPrefs
 from .readmarks import ReadMarks
 
 OWN_GAP_CHARS = 300
@@ -117,8 +118,9 @@ def start(runner, op, body):
     if not any(p["note"]["status"] == "ok" for p in papers) and not texts:
         raise JobError("쓸 수 있는 검증 노트도 보낼 내 글도 없습니다.", 409)
     notes = [{"run_id": p["note"]["run_id"], "sha256": p["note"]["sha256"]} if p["note"]["status"] == "ok" else None for p in papers]
+    model, source = ModelPrefs(s).request("ideas")                      # 아이디어 줄(빈틈·아이디어 모두. 강도가 없으면 지금과 같은 요청·키)
     request = {"op": op, "papers": [{"citekey": p["citekey"], "title": re.sub(r"\s+", " ", p["title"]).strip()[:300], "note": n} for p, n in zip(papers, notes)],
-               "texts": [{k: t[k] for k in ("of", "id", "label", "text")} for t in texts], "model": s.ideas_model, "use_rq": use_rq}
+               "texts": [{k: t[k] for k in ("of", "id", "label", "text")} for t in texts], "use_rq": use_rq} | model
     if op == "ideas":
         request |= {"gaps": [{k: g[k] for k in ("id", "source", "text", "refs")} for g in gaps], "count": count}
     key = hashlib.sha256(json.dumps([request, _prompt_sha(s, use_rq)], ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
@@ -127,7 +129,7 @@ def start(runner, op, body):
         if same:
             return {"saved": summary(same)}
     return runner._launch(request, [], {
-        "count": count if op == "ideas" else None, "use_rq": use_rq, "key": key, "texts": texts, "gaps": gaps, "warnings": [],
+        "count": count if op == "ideas" else None, "use_rq": use_rq, "key": key, "texts": texts, "gaps": gaps, "warnings": list(source.get("warnings", [])), "model_source": source,
         "papers": [{"label": p["label"], "citekey": p["citekey"], "title": p["title"][:300],
                     "note": n and n | {"hash": p["note"]["hash"]}, "note_reason": None if n else p["note"].get("reason")} for p, n in zip(papers, notes)],
     }, kind=READING_KINDS[0] if op == "gaps" else READING_KINDS[1], cmd=("reading", reading.source_args(s)))

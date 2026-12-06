@@ -7,6 +7,7 @@ import json
 import os
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import types
@@ -576,6 +577,19 @@ class TestPrepare(Base):
         self.assertEqual(res["weeks"][0]["guides"], [])
 
 
+class TestModelSettings(unittest.TestCase):
+    """설정 화면(web/settings/models.json)과 주간 자동화: weekly_paper.py(보호 파일)는 고치지 않는다.
+    준비(prepare)는 read <citekey> --claude-model <커리큘럼 모델>만 넘기므로(TestPrepare가 고정) Claude 모델은 커리큘럼 값이고
+    Claude 강도·Codex 모델·강도는 paper_run이 화면의 독해 줄에서 정한다(test_model_prefs.Resolve가 같은 인자로 확인).
+    안내 산문(guide)은 자기 인자(CLAUDE_ARGS + --model)만 쓰고 화면 파일을 읽지 않는다."""
+
+    def test_weekly_never_reads_the_settings_page(self):
+        src = Path(wp.__file__).read_text("utf-8")
+        self.assertNotIn("--effort", wp.CLAUDE_ARGS)
+        for word in ("paper_models", "MODEL_PREFS", "models.json", "--claude-effort", "--codex-model", "--codex-effort"):
+            self.assertNotIn(word, src)
+
+
 class TestFetch(Base):
     def _resp(self, status, content):
         return types.SimpleNamespace(status_code=status, content=content)
@@ -1140,3 +1154,130 @@ class TestNotionSync(Base):
             res, rc = wp.cmd_guide(self.cur, D(2026, 12, 7), out=str(self.tmp / "trial"))
         self.assertEqual(res["notion"]["reason"], "--out 시험 저장")
         self.assertEqual(wp.read_progress()[-1]["notion"], "skipped")
+
+
+class TestTutorPlan(Base):
+    """7일 튜터 계획(weekly_tutor, <자료 폴더>/config/weekly-tutor.yaml이 있을 때만)과 guide·status·check. 모듈 자체는 test_weekly_tutor.py.
+    시험 Paths는 workspace(임시)의 weekly-tutor.yaml·web/을 쓴다."""
+    OLD_ROW = ["week", "monday", "stage", "citekey", "pdf", "prepare", "run_id", "detail", "guides"]
+
+    def guide(self, out, **kw):
+        with self.mock_claude([ok(GOOD)]):
+            res, rc = wp.cmd_guide(self.cur, D(2026, 12, 7), out=str(self.tmp / out), **kw)
+        self.assertEqual(rc, 0, res)
+        return Path(res["path"]).read_text(encoding="utf-8"), res
+
+    def turn_on(self, text='links:\n  이 컴퓨터: "http://127.0.0.1:8765"\n'):
+        (self.ws / "weekly-tutor.yaml").write_text(text, encoding="utf-8")
+
+    def test_off_is_unchanged_and_on_adds_only_the_section(self):
+        self.add_run()
+        off, _ = self.guide("off")
+        st_off, rc = wp.cmd_status(self.cur, D(2026, 12, 8))
+        self.assertEqual(rc, 0)
+        self.assertEqual([list(r) for r in st_off["weeks"]], [self.OLD_ROW] * 3)                  # 설정 파일이 없으면 status 칸이 그대로
+        self.assertNotIn("7일 계획", off)
+        self.turn_on()
+        on, res = self.guide("on")
+        start, end = on.index("## 이번 주 7일 계획 (튜터)"), on.index("## 1. 쉬운 요약")
+        self.assertLess(on.index("## 0. 서지"), start)
+        self.assertEqual(on[:start] + on[end:], off)                                              # 다른 곳은 한 글자도 바뀌지 않는다
+        self.assertIn("[이 컴퓨터](http://127.0.0.1:8765/paper/toyA?tab=tutor)", on[start:end])
+        self.assertIn("| 1일 12-07(월) | 지도:", on[start:end])
+        chk, crc = wp.cmd_check(Path(res["path"]))
+        self.assertEqual((crc, chk["section7"]), (0, "template"), chk)
+        st_on, rc = wp.cmd_status(self.cur, D(2026, 12, 8))
+        self.assertEqual(rc, 0)
+        self.assertEqual([{k: v for k, v in r.items() if k != "tutor"} for r in st_on["weeks"]], st_off["weeks"])
+        self.assertEqual([(r["tutor"]["state"], r["tutor"]["day_today"], r["tutor"]["behind"]) for r in st_on["weeks"]],
+                         [("none", 2, 1), ("none", None, None), ("none", None, None)])
+
+    def test_reading_only_skeleton_and_bad_settings_still_save_and_pass_check(self):
+        self.turn_on()
+        self.add_run(pipeline="needs-fix", status="needs-fix")
+        text, res = self.guide("ro")
+        self.assertEqual(res["variant"], "reading-only")
+        self.assertIn("## 이번 주 7일 계획 (튜터)", text)
+        self.assertEqual(wp.cmd_check(Path(res["path"]))[1], 0)
+        self.add_run(run_id="20261121-100000-toyA")
+        text, res = self.guide("sk", skeleton=True)
+        self.assertEqual(res["variant"], "skeleton")
+        self.assertEqual(wp.cmd_check(Path(res["path"]))[1], 0)
+        self.turn_on('links:\n  이 컴퓨터: "https://127.0.0.1:8765"\n')                           # 서버가 받지 않는 꼴: 멈추지 않고 드러낸다
+        text, res = self.guide("bad")
+        self.assertIn("튜터 링크 설정 오류", text)
+        self.assertNotIn("](http", text.split("## 1. 쉬운 요약")[0].split("## 이번 주 7일 계획")[1])
+        st, rc = wp.cmd_status(self.cur, D(2026, 12, 8))
+        self.assertEqual((rc, st["weeks"][0]["tutor"]["state"]), (0, "config_error"))
+
+    def cli_library(self, name="lib"):
+        """새 프로세스 CLI 시험용 자료 폴더(공용 시험 자료 폴더를 건드리지 않게 따로 만든다)."""
+        import test_library
+        lib = self.tmp / name
+        for name in ("papers", "records/runs", "results/runs", "notes", "web", "config"):
+            (lib / name).mkdir(parents=True)
+        for name in ("settings.yaml", "research.md", "codebook.md", "venues.yaml", "assistants.yaml"):
+            shutil.copy(Path(test_library.__file__).resolve().parent / "examples" / name, lib / "config")
+        (lib / "config" / "curriculum.yaml").write_text(CURRICULUM, encoding="utf-8")
+        return lib
+
+    def cli(self, lib, *args):
+        return subprocess.run([sys.executable, "-B", str(Path(wp.__file__).resolve()), "--today", "2026-12-08", *args], capture_output=True, text=True,
+                              encoding="utf-8", timeout=120, env=os.environ | {"PAPER_STUDY_LIBRARY": str(lib)})
+
+    def test_cli_bad_settings_keep_status_precheck_and_guide_running(self):
+        """설정 파일이 틀려도 새 프로세스의 status·precheck guide·guide --skeleton이 멈추지 않고 오류를 드러낸다(원문은 반사하지 않음)."""
+        for k, raw in enumerate(("links: [", 'links:\n  "비밀-이름": "http://secret-host-9:8765/Users/someone"\n')):
+            with self.subTest(raw=raw[:12]):
+                lib = self.cli_library(f"lib{k}")                                # 경우마다 새 자료 폴더(앞 경우의 안내가 precheck를 1로 만들지 않게)
+                (lib / "config" / "weekly-tutor.yaml").write_text(raw, encoding="utf-8")
+                r = self.cli(lib, "status")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(json.loads(r.stdout)["weeks"][0]["tutor"]["state"], "config_error")
+                r2 = self.cli(lib, "precheck", "guide")
+                self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+                r3 = self.cli(lib, "guide", "--skeleton")
+                self.assertEqual(r3.returncode, 0, r3.stdout + r3.stderr)
+                text = Path(json.loads(r3.stdout)["path"]).read_text(encoding="utf-8")
+                self.assertIn("튜터 링크 설정 오류", text)
+                for leak in ("secret-host-9", "someone", "비밀-이름"):
+                    self.assertNotIn(leak, r.stdout + text)
+
+    @unittest.skipIf(not hasattr(os, "symlink"), "링크를 만들 수 없음")
+    def test_cli_link_in_config_folder_still_stops_like_any_config_link(self):
+        """Codex M1 판정: 설정 폴더 바로 아래 링크는 이번 변경 전부터 paper_paths가 import에서 거절한다(curriculum.yaml 링크도 같다).
+        공통 링크 보호를 풀지 않았음을 고정한다. 이때 precheck가 0이 아닌 코드로 끝나는 것도 기존 동작이다(보고서에 위험으로 적음)."""
+        lib = self.cli_library()
+        real = self.tmp / "real-weekly-tutor.yaml"
+        real.write_text('links:\n  이 컴퓨터: "http://127.0.0.1:8765"\n', encoding="utf-8")
+        os.symlink(real, lib / "config" / "weekly-tutor.yaml")
+        for args in (("status",), ("precheck", "guide"), ("guide", "--skeleton")):
+            with self.subTest(args=args):
+                r = self.cli(lib, *args)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertEqual(r.stdout.strip(), "")
+                self.assertIn("paper_paths: 링크", r.stderr)
+        self.assertEqual(list((lib / "notes").rglob("*.md")), [])                 # 아무것도 쓰지 않았다
+
+    def test_status_survives_broken_tutor_records_and_guide_never_reads_them(self):
+        self.turn_on()
+        self.add_run()
+        d = self.ws / "web" / "tutor" / "sessions" / "toyA" / "20261207-080000-abcdef"
+        d.mkdir(parents=True)
+        (d / "session.json").write_text("{깨진 기록", encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = wp.main(["--today", "2026-12-08", "--curriculum", str(self.root / "config" / "curriculum.yaml"), "status"])
+        st = json.loads(out.getvalue())
+        self.assertEqual((rc, st["lock"], st["weeks"][0]["tutor"]["state"]), (0, None, "unreadable"))
+        import weekly_tutor
+        with mock.patch.object(weekly_tutor, "days_done", side_effect=RuntimeError("x")):
+            (d / "session.json").write_text(json.dumps({"format": "paper-tutor/1", "id": d.name, "citekey": "toyA", "archived": None,
+                                                        "map": None, "progress": {}, "answers": {}}), encoding="utf-8")
+            st, rc = wp.cmd_status(self.cur, D(2026, 12, 8))
+        self.assertEqual((rc, st["weeks"][0]["tutor"]), (0, {"state": "error", "detail": "RuntimeError", "day_today": None, "done_through": None, "behind": None, "archived": None}))
+        never = mock.Mock(side_effect=AssertionError("guide는 튜터 기록을 읽지 않는다"))
+        with mock.patch.object(weekly_tutor, "_session", never), mock.patch.object(weekly_tutor, "_exported_at", never):
+            text, res = self.guide("g")
+        self.assertIn("## 이번 주 7일 계획 (튜터)", text)
+        never.assert_not_called()

@@ -285,6 +285,7 @@ function jobHtml(j, older) {
     if (j.export && j.export.path) meta += ` · <span title="${esc(j.export.path)}">노트: ${esc(String(j.export.path).split(/[\\/]/).pop())}</span>`;
     if (!j.run_id && !j.note_run_id) meta += " · 실행 기록 없음";
   }
+  if ((j.model_warnings || []).length) meta += `<span class="warn-text" data-mw="${esc(j.id)}"></span>`;   // 글은 아래 renderJobs가 textContent로
   const name = `${kindName(j)} ${j.citekey}`;
   // 번역 결과는 번역 탭에서 연다(?run=은 해설 run만 받는다). 여러 판이면 번역 탭에서 고른다
   const result = (r) => `/paper/${encodeURIComponent(r.citekey)}?${family(r) === "translate" ? "tab=translate" : `run=${encodeURIComponent(r.note_run_id)}`}`;
@@ -334,6 +335,8 @@ function renderJobs() {
   if (state.hold) note += `<li class="error-box">다음 작업 보류: ${esc(state.hold.reason)} (${esc(fmtTime(state.hold.since))}부터, 5초마다 다시 확인해 남은 프로세스가 없으면 풉니다)</li>`;
   redraw($("jobs"), note + (groupJobs(state.jobs).map(cardHtml).join("") || (state.runner && !state.jobsError ? `<li class="empty">${broken.length || problem ? "남아 있는 작업 기록이 없습니다." : "아직 작업이 없습니다."}</li>` : "")));
   $("jobs").querySelectorAll("[data-since]").forEach((e) => { e.textContent = elapsed(e.dataset.since); });   // 경과 시간은 글자만 고친다
+  const byId = new Map(state.jobs.map((j) => [j.id, j]));
+  $("jobs").querySelectorAll("[data-mw]").forEach((e) => { e.textContent = ` · 모델 설정: ${(byId.get(e.dataset.mw)?.model_warnings || []).join(" / ")}`; });
 }
 
 async function loadJobs() {

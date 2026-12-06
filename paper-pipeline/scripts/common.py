@@ -8,7 +8,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent            # paper-pipeline
 sys.path.append(str(ROOT.parent / "config"))             # 설치 폴더의 paper_paths.py(위치를 정하는 한 곳)·paper_settings.py
-from paper_paths import LIBRARY, NOTES, PAPERS, RECORDS, REPO, RESULTS, SETTINGS, config_file  # noqa: E402,F401  다른 스크립트가 common에서 가져다 쓴다
+from paper_paths import LIBRARY, MODEL_PREFS, NOTES, PAPERS, RECORDS, REPO, RESULTS, SETTINGS, config_file  # noqa: E402,F401  다른 스크립트가 common에서 가져다 쓴다
 import paper_os  # noqa: E402,F401
 
 if REPO != ROOT.parent:                                   # 사본이 다른 설치 폴더의 paper_paths를 집으면 그쪽 자료에 쓰게 된다

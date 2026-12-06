@@ -26,11 +26,14 @@
   - 연구 아이디어: GET /ideas(화면)·/api/ideas*. paper_run.py ideas 하위 프로세스(app/ideas.py)만 부르고 연관 서지는
     캐시만 읽는다(바깥 요청 없음). 위 장치를 그대로 거치며(guard는 고치지 않음) 생성 본문은 4KiB까지. LAN 쪽에서 로그인 전에 /ideas를
     열면 401(로그인 화면으로 보내는 경로는 / ·/paper/만이라 목록에서 로그인한 뒤 연다).
+  - AI 모델·강도 설정: GET /settings(화면)·GET·POST /api/settings/models(app/modelprefs.py). web/settings/models.json만 쓰고 값은
+    config/paper_models.py 허용 목록의 항목만 받는다(엔진은 못 바꿈, 본문 4KiB). 위 장치를 그대로 거친다(guard는 고치지 않음).
   - 튜터: /api/tutor/<citekey>*. paper_run.py tutor·tutor-export 하위 프로세스(app/tutor.py)만 부른다. 위 장치를 그대로 거치며
     (guard는 고치지 않음) 설명·답 본문은 16KiB, 나머지는 4KiB까지. 정답이 되는 칸은 tutor.public이 걸러 보내지 않는다.
 """
 import argparse
 import getpass
+import json
 import mimetypes
 import socket
 import socketserver
@@ -56,6 +59,7 @@ from .openalex import Client as OpenAlexClient, RelatedError
 from .ideas import IdeasRunner, IdeaStore, candidates as idea_candidates, summary as idea_summary
 from . import readideas, reading
 from . import tutor as tutormod
+from .modelprefs import ModelPrefs
 from .readmarks import ReadMarks
 from .tutor import TutorRunner
 
@@ -566,9 +570,15 @@ def create_app(settings, jobs=None, jobs_factory=None, lan=None, assistant=None,
 
     def small_body():
         size = request.content_length
-        if size is not None and size > RELATED_BODY_MAX:
+        if size is not None and size > RELATED_BODY_MAX:     # 선언만으로 넘으면 본문을 기다리지 않고 거절
             raise JobError(f"요청이 너무 큽니다(최대 {RELATED_BODY_MAX}바이트).", 413)
-        body = request.get_json(silent=True)
+        raw = request.stream.read(RELATED_BODY_MAX + 1)      # Content-Length가 없거나 0인(chunked) 본문도 실제 바이트로 센다
+        if len(raw) > RELATED_BODY_MAX:
+            raise JobError(f"요청이 너무 큽니다(최대 {RELATED_BODY_MAX}바이트).", 413)
+        try:                                                 # get_json(silent=True)와 같게: JSON 형식이 아니거나 깨졌으면 빈 본문
+            body = json.loads(raw) if request.is_json else None
+        except (ValueError, RecursionError):
+            body = None
         return body if isinstance(body, dict) else {}
 
     @app.get("/api/related/config")
@@ -687,6 +697,20 @@ def create_app(settings, jobs=None, jobs_factory=None, lan=None, assistant=None,
         if not any(p["citekey"] == ck for p in catalog.build_catalog(settings)["papers"]):
             abort(404, "논문이 목록에 없습니다.")
         return jsonify({"citekey": ck} | ReadMarks(settings).set(ck, small_body().get("read")))
+
+    # ── AI 모델·강도 설정: 위 guard를 그대로 거친다. web/settings/models.json만 쓰고(settings.yaml은 고치지 않음) 값은 허용 목록의 항목만 ──
+
+    @app.get("/settings")
+    def settings_page():
+        return page("settings.html")
+
+    @app.get("/api/settings/models")
+    def model_settings():
+        return jsonify(ModelPrefs(settings).view())
+
+    @app.post("/api/settings/models")
+    def model_settings_save():
+        return jsonify(ModelPrefs(settings).save(small_body()))
 
     # ── 튜터: 위 guard를 그대로 거친다. 모델 호출은 tutor.TutorRunner → paper_run tutor ──
 

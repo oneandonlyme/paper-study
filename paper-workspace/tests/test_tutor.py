@@ -325,6 +325,32 @@ class FlowTests(Base):
         self.assert_error(404, self.runner.start, CK, "present")
 
 
+class WeeklyContractTest(Base):
+    """주간 학습 status(paper-pipeline scripts/weekly_tutor.py)가 읽는 세션 칸. 그 코드를 import하지 않으므로 같은 값·칸 목록을 여기 적는다
+    (그쪽 tests/test_weekly_tutor.py의 session()이 같은 꼴을 만든다). 이 시험이 깨지면 FORMAT을 올리고 weekly_tutor도 고친다."""
+    def test_session_fields_read_by_weekly_status(self):
+        self.assertEqual((tm.FORMAT, tm.PASS_SCORE, tm.ID_RE.pattern), ("paper-tutor/1", 6, r"^\d{8}-\d{6}-[0-9a-f]{6}$"))
+        self.to_questions()
+        s = self.do(self.runner.answer, 1, "틀린 답이다", mode="SCORE5")            # 6점 미만 → 개념 reopen
+        self.assertEqual(s["concepts"][0]["status"], "reopen")
+        sid = self.session()["id"]
+        raw = json.loads((self.runner.store.root / "sessions" / CK / sid / "session.json").read_text("utf-8"))
+        self.assertEqual((raw["format"], raw["id"], raw["citekey"], raw["archived"]), ("paper-tutor/1", sid, CK, None))
+        ids = [c["id"] for c in raw["map"]["concepts"]]
+        self.assertTrue(ids and all(isinstance(i, str) for i in ids))
+        self.assertEqual(set(raw["progress"]), set(ids))
+        self.assertTrue({p["status"] for p in raw["progress"].values()} <= {"todo", "reopen", "passed", "skipped"})
+        self.assertIn("reopen", {p["status"] for p in raw["progress"].values()})
+        for p in raw["progress"].values():
+            self.assertTrue(all(re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", a["at"]) for a in p["attempts"]))
+        self.assertEqual([q["n"] for q in raw["questions"]["items"]], list(range(1, 11)))
+        last = raw["answers"]["1"][-1]
+        self.assertEqual((type(last["score"]), bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", last["at"]))), (int, True))
+        self.runner.restart(CK)
+        raw = json.loads((self.runner.store.root / "sessions" / CK / sid / "session.json").read_text("utf-8"))
+        self.assertTrue(isinstance(raw["archived"], str) and raw["archived"])
+
+
 class SecretTests(Base):
     """U4·U5: 답하기 전에는 요점·모범 답안·채점 기준·근거·다음 질문을 보내지 않는다(모든 응답을 훑는다)."""
 

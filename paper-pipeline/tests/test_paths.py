@@ -35,6 +35,7 @@ ALLOWED = {
     ("scripts/weekly_paper.py", "/ config"): 1,            # 지시문(코드 폴더)
     ("scripts/weekly_paper.py", "/ papers"): 1,            # 시험용 Paths(workspace=임시)만
     ("scripts/weekly_paper.py", "/ notes"): 1,             # 시험용 Paths(workspace=임시)만
+    ("scripts/weekly_paper.py", "/ web"): 1,               # 시험용 Paths(workspace=임시)만
 }
 
 
@@ -80,7 +81,7 @@ class ValueTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         root, weekly = common.ROOT, paths.RECORDS / "weekly"
         want = {"root": root, "workspace": paths.LIBRARY, "cache": paths.RECORDS, "runs": paths.RECORDS / "runs", "weekly": weekly,
-                "progress": weekly / "progress.jsonl", "lock": weekly / "lock", "papers": paths.PAPERS, "_notes": paths.EXPORTS,
+                "progress": weekly / "progress.jsonl", "lock": weekly / "lock", "papers": paths.PAPERS, "_notes": paths.EXPORTS, "web": paths.WEB, "tutor_plan": paths.CONFIG / "weekly-tutor.yaml",
                 "curriculum": paths.CONFIG / "curriculum.yaml", "prompt": root / "config" / "prompts" / "guide.md",
                 "paper_run": root / "scripts" / "paper_run.py", "_guide_dir": None, "guide_dir": [paths.EXPORTS / "weekly", guides], "base": paths.LIBRARY}
         want = json.loads(json.dumps(want, default=str))

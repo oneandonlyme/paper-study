@@ -83,9 +83,29 @@ Claude Code 안에서 `/paper-explain` 같은 스킬로 쓰려면 `./install.sh 
 | `assistants.yaml` | 조교의 관점·모델 | 다음 질문부터 |
 | `.env` | (선택) `OPENALEX_API_KEY=…`, `KCI_API_KEY=…`, `NOTION_TOKEN=…` | 서버를 다시 켤 때 |
 | `curriculum.yaml` | (선택 기능) 주간 학습 커리큘럼. 있으면 주간 학습이 켜진다 | 다음 명령부터 |
+| `weekly-tutor.yaml` | (선택 기능) 주간 학습의 7일 튜터 계획과 튜터 링크 주소. 있으면 월요일 안내에 계획이 들어간다 | 다음 명령부터 |
 | `sources/*.yaml` | (선택 기능) 국내 수집 대상·기간. 있으면 수집이 켜진다 | 다음 명령부터 |
 
 - 모델 이름이 틀리거나 계정에 권한이 없으면 실패 이유에 고칠 파일이 나온다. 설정 파일에 틀린 칸이 있으면 켜지지 않고 이유를 알린다.
+
+### AI 모델·추론 강도 (웹 화면 "AI 모델 설정", `/settings`)
+
+웹 화면 위 막대(휴대폰은 ⋯ 안)의 **AI 모델 설정**에서 기능마다 모델과 추론 강도를 고른다. 저장은 `<web_dir>/settings/models.json` 하나이고(`settings.yaml`은 고치지 않는다) 서버를 다시 켜지 않아도 다음 호출부터 쓴다.
+
+| 줄 | 엔진(바꿀 수 없음) | 고를 수 있는 것 |
+|---|---|---|
+| 해설·번역·정밀 독해·재검증 작성(spin 검토 포함) | Claude | `opus`·`sonnet`·`haiku`·`fable`, 강도 기본·`low`~`xhigh`·`max` |
+| 튜터·아이디어(연구 아이디어 + 읽은 논문 빈틈) | Claude | `opus`·`sonnet`·`haiku`, 강도 기본·`low`~`high` |
+| 튜터 표본 검증·정밀 독해·재검증 검증 | Codex | `gpt-6.1-sol`·`gpt-6.2-sol`·`gpt-6.2-astra`·`gpt-6-luna`, 강도 `low`~`xhigh` |
+
+- **처음엔 모든 줄이 "기본값 따름"**이고 지금과 똑같이 부른다(`settings.yaml`의 모델, Claude 강도는 넘기지 않음 = CLI 기본). 바꾸고 싶은 줄만 바꾼다.
+- **우선순위: 명시한 인자 > 이 화면 > `settings.yaml`.** 터미널·스킬(`/paper-read`·`/paper-verify`·`/paper-explain`)에서 `--claude-model`·`--claude-effort`·`--codex-model`·`--codex-effort`를 주면 그 값이 이긴다. 단 모델은 그 줄의 목록이나 `settings.yaml`의 `claude_model`·`codex_model` 값만 받는다(아니면 모델을 부르지 않고 거절). 터미널에서 목록 밖 모델을 쓰려면 `settings.yaml` 기본값으로 적는다. 이어 하기(`resume`)는 처음 run의 값을 그대로 쓴다. 튜터는 세션을 시작할 때 값을 고정한다(바꾸면 새 세션부터).
+- **주간 준비(목·토 22:00)는 화면의 정밀 독해 줄을 따른다.** 주간 준비는 커리큘럼의 `claude_model`만 `--claude-model`로 넘기므로 Claude 모델은 커리큘럼 값이고, Claude 강도와 Codex 모델·강도는 이 화면의 독해 작성·검증 줄 값이다(독해 작성 줄에 `max`를 고르면 사람이 보지 않는 주간 준비도 `max`로 부른다). 월요일 안내 글(산문)은 이 화면을 읽지 않는다. 주간 결과 JSON에는 모델 설정 경고가 나오지 않으니(독해 run의 `state.json`·`report.md`에는 남는다) 설정 화면의 경고를 본다.
+- **`fable`·`max`는 비용이 크다.** Fable은 Opus의 약 2배 단가다. 번역은 run 확인 비용 $10에서 멈출 수 있고, 정밀 독해·해설은 달러 상한이 없다. 비용 상한 값은 이 화면으로 바뀌지 않는다.
+- 엔진은 고를 수 없다(작성은 Claude, 검증은 Codex로 고정해 같은 AI가 자기 글을 검증하지 않게). 조교는 `assistants.yaml` 값을 쓰고 이 화면에는 읽기 전용으로만 보인다.
+- 파일이 깨졌으면(JSON 아님·형식 다름·64 KiB 초과·링크) 그 파일은 쓰지 않고 모든 줄을 기본값으로 부르며, 한 칸만 목록 밖이면 그 칸만 기본값이다. 어느 쪽이든 화면·터미널 표준 오류에 한 줄로 알리고 실행 기록(`state.json`의 `models.*.source`·`model_warnings`)과 독해 보고서(`report.md`)에 남는다. 화면은 깨진 파일을 덮어쓰지 않는다(고치거나 옮기면 다시 저장된다). 웹의 해설·번역 작업 줄, 아이디어·읽은 논문 결과, 튜터 화면에도 그 경고 문장이 보인다.
+- 웹의 해설·번역은 작업을 줄에 넣을 때 그 서버의 화면 값을 고정해, 고른 칸만 `--claude-model`·`--claude-effort`로 넘긴다(실행 기록의 출처는 `page`). `data_dir`을 바꾼 시험 인스턴스도 그 폴더의 화면 값이 이렇게 적용된다. 다만 "기본값 따름" 칸은 넘기지 않으므로 paper_run이 실제 `<web_dir>/settings/models.json`의 그 칸을 읽는다.
+- 환경변수 `CLAUDE_CODE_EFFORT_LEVEL`을 두었으면 화면의 Claude 강도보다 먼저 쓰일 수 있다(`./paper-run doctor`와 화면이 알린다).
 - 상한(하루 호출 수·비용, 파일 크기, 시간)은 설정 파일로 올릴 수 없게 했다. 바꾸려면 `paper-workspace/app/config.py`의 `Settings`(조교 `ask_*`, 아이디어 `ideas_*`, 튜터 `tutor_*`)와 `paper-pipeline/scripts/paper_run.py`의 `TRANSLATE_LIMITS`·`ASK_LIMITS`·`TUTOR_OPS`를 고치고 서버를 다시 켠다.
 
 ### 자료의 자리 (settings.yaml 위치 칸)
@@ -117,6 +137,7 @@ notes_dir: ""      # 사람이 읽고 쓰는 사본. 비우면 <자료 폴더>/n
 
 - **주간 논문 학습**(macOS·Linux): `config/examples/curriculum.yaml`을 `library/config/curriculum.yaml`로 복사해 고친다 → `./paper-run weekly status`로 확인 → `./paper-run weekly prepare`(다음 논문을 미리 독해·검증, Codex 필요) → 월요일에 `./paper-run weekly guide`(이번 주 안내를 노트 폴더의 `weekly/`, 또는 커리큘럼 `guide_dir`에 새 파일로). 저장된 안내 점검 `./paper-run weekly check "<안내.md>"`. 7절(나의 정리·질문)은 직접 쓴다.
   - 정기 실행은 직접 등록한다(자동으로 서비스를 만들지 않는다). cron 예: `0 22 * * 4,6 cd "<설치 폴더>" && ./paper-run weekly precheck prepare && ./paper-run weekly prepare >> weekly.log 2>&1`, `0 7 * * 1 cd "<설치 폴더>" && ./paper-run weekly precheck guide && ./paper-run weekly guide >> weekly.log 2>&1`. macOS에서는 launchd를 써도 된다.
+  - 7일 튜터 계획(선택): `config/examples/weekly-tutor.yaml`을 `library/config/weekly-tutor.yaml`로 복사하면 월요일 안내에 하루 한 단계씩의 튜터 계획(1일 지도·2~4일 설명·5~6일 질문·7일 한 장 노트)과 튜터 탭 링크가 들어가고, `./paper-run weekly status`에 주차마다 진행(`tutor`)이 보인다. 모델을 부르지 않고 아무것도 쓰지 않는다(튜터 호출 비용은 튜터 상한 그대로). 링크는 웹 화면이 켜져 있을 때만 열린다.
   - Notion 사본(선택): 커리큘럼에 `notion:` 블록(데이터베이스 ID)을 두고 `library/config/.env`에 `NOTION_TOKEN=…`을 넣으면 안내의 AI 결과 절을 Notion에 올린다. 안내 본문이 Notion으로 나간다.
 - **국내 수집**: `config/examples/sources/example.yaml`을 `library/config/sources/<이름>.yaml`로 복사해 대상·기간을 고친다. 순서는 `paper-pipeline/scripts/README-scripts.md` "수집 순서". 등록부를 다시 만드는 명령이 있어 먼저 `--dry-run`으로 본다.
 
@@ -138,7 +159,7 @@ notes_dir: ""      # 사람이 읽고 쓰는 사본. 비우면 <자료 폴더>/n
 | `DLL` 오류(Windows) | Microsoft Visual C++ 재배포 패키지(x64)가 필요하다. https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist 에서 받아 설치하고 다시 실행한다(관리자 확인이 나올 수 있다) |
 | `cli_missing` | Claude Code(또는 Codex)를 찾지 못함. 설치하고 **새 터미널**에서 `claude --version`을 확인한 뒤 다시 켠다. 다른 곳에 있으면 `settings.yaml`에 절대 경로를 적는다 |
 | `not_logged_in` | 터미널에서 `claude`(또는 `codex`)를 실행해 로그인한다 |
-| `model_unavailable` | 계정에서 쓸 수 있는 모델 이름으로 `settings.yaml`(조교는 `assistants.yaml`)을 바꾼다 |
+| `model_unavailable` | 웹 화면 "AI 모델 설정"에서 그 줄을 다른 모델이나 "기본값 따름"으로 바꾸거나, 계정에서 쓸 수 있는 모델 이름으로 `settings.yaml`(조교는 `assistants.yaml`)을 바꾼다 |
 | `citekey …는 Windows에서 쓸 수 없다` | 50자 이하의 짧은 이름을 `--citekey`로 준다(자동으로 자르지 않는다) |
 | `링크(바로 가기 폴더·정션)라 쓰지 않는다` | 나온 자리를 진짜 폴더·파일로 바꾸거나 새 폴더에 다시 설치한다 |
 | `.venv 폴더 안에 열어 볼 수 없는 폴더가 있어 … 확인하지 못했습니다`(`could not be checked`) | `.venv` 안 폴더의 권한이 바뀌었거나 백신이 막고 있다. 새 폴더에 다시 받거나 압축을 풀고 설치한다 |

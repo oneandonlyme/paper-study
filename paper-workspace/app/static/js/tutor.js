@@ -237,6 +237,7 @@ export function initTutor({ citekey, detail, goToPage, onActive }) {
     const warn = [];
     if (d.hold) warn.push(`다음 호출 보류: ${d.hold.reason}`);
     if (!d.runner) warn.push("이 서버에는 튜터 실행기가 없어 보기만 됩니다(다른 서버가 쓰는 중).");
+    for (const w of d.model_warnings || []) warn.push(`모델 설정: ${w}`);   // 기본값으로 대신 부른 까닭(AI 모델 설정 화면에서 고친다)
     $("tuWarn").replaceChildren(...warn.map((x) => el("div", "warn-text", x)));
     // 휴대폰 막대: 비용 줄·보류 안내는 ⋯ 안에 있다(js/more.js). 단계 줄에는 오늘 비용만 두고, 보류·임계값 도달은 본문 맨 위에도 보인다
     st.warn = over ? [spent.textContent, ...warn] : warn;

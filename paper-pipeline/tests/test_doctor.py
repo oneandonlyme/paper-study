@@ -89,6 +89,39 @@ class DoctorTests(unittest.TestCase):
         self.assertTrue(res["ok"])
         self.assertIn("경고: codex에 로그인돼 있지 않거나", doctor.show(res))
 
+    def test_effort_option_and_env_are_warnings_only(self):
+        with mock.patch.dict(os.environ, {doctor.EFFORT_ENV: ""}):
+            res = doctor.check(self.fake("claude", "2.1.335"), self.fake("codex", "codex-cli 0.172.0"))
+        c = res["clis"][0]
+        self.assertTrue(res["ok"])
+        self.assertEqual(c["problems"], [])
+        self.assertEqual(len(c["warnings"]), 1)
+        self.assertIn("--effort", c["warnings"][0])
+        with mock.patch.dict(os.environ, {doctor.EFFORT_ENV: "low"}):
+            res = doctor.check(self.fake("claude", "2.1.335", options=doctor.CLAUDE_OPTIONS + doctor.CLAUDE_OPTIONAL),
+                               self.fake("codex", "codex-cli 0.172.0"))
+        c = res["clis"][0]
+        self.assertTrue(res["ok"])
+        self.assertEqual(len(c["warnings"]), 1)
+        self.assertIn(doctor.EFFORT_ENV, c["warnings"][0])
+        self.assertNotIn("low", c["warnings"][0])                                    # 값은 보이지 않는다
+        text = doctor.show(res)
+        self.assertIn(f"경고: 환경변수 {doctor.EFFORT_ENV}", text)
+        self.assertIn("모델 설정 화면: 고른 줄 없음(settings.yaml 값)", text)
+
+    def test_model_settings_file_is_summarised(self):
+        import paper_models
+        f = paper_paths.MODEL_PREFS
+        f.parent.mkdir(exist_ok=True)
+        self.addCleanup(f.unlink, missing_ok=True)
+        f.write_text(json.dumps({"format": paper_models.FORMAT, "features": {"read": {"effort": "high"}, "tutor": {"model": "fable"}}}), encoding="utf-8")
+        mp = doctor.model_prefs()
+        self.assertEqual((mp["rows"], len(mp["warnings"])), (["read"], 1))
+        f.write_text("{", encoding="utf-8")
+        mp = doctor.model_prefs()
+        self.assertEqual(mp["rows"], [])
+        self.assertIn("기본값", mp["warnings"][0])
+
     def test_main_exit_code_and_json(self):
         with mock.patch.object(doctor, "SETTINGS", dict(doctor.SETTINGS, claude_command=str(self.dir / "없음"), codex_command=str(self.dir / "없음"))):
             out = io.StringIO()
@@ -129,8 +162,10 @@ class OptionListTests(unittest.TestCase):
             opts = set(re.findall(r'"(-{1,2}[A-Za-z][\w-]*)"', m.group(1)))
             used["claude" if "--max-budget-usd" in opts else "codex"] |= opts
         used["codex"] |= set(re.findall(r'return \["(-c)"', src))
+        used["claude"] |= set(re.findall(r'\+ \(\["(-{1,2}[A-Za-z][\w-]*)", effort\]', src))   # 강도를 고른 줄만 붙이는 옵션
+        self.assertIn("--effort", used["claude"])
         self.assertTrue(used["claude"] and used["codex"])
-        self.assertLessEqual(used["claude"], set(doctor.CLAUDE_OPTIONS))
+        self.assertLessEqual(used["claude"], set(doctor.CLAUDE_OPTIONS + doctor.CLAUDE_OPTIONAL))
         self.assertLessEqual(used["codex"], set(doctor.CODEX_OPTIONS))
 
 

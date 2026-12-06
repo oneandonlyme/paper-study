@@ -437,7 +437,18 @@ class JobManager:
             if sum(j.get("status") == "queued" for j in self.jobs) >= self.settings.max_queued:
                 raise JobError(f"대기열이 가득 찼습니다(최대 {self.settings.max_queued}건).", 429)
 
+    def _model_fields(self, op):
+        """줄에 넣을 때 이 서버(data_dir)의 설정 화면 값을 고정한다 → 작업 칸. 고른 칸만 model_args(command가 인자로 넘김),
+        '기본값 따름'이면 넘기지 않아 파일이 없을 때 argv가 지금과 같다. 대체 경고 문장은 작업 화면에 보인다. 이어 하기는 run state 값."""
+        if op not in ("explain", "translate"):
+            return {}
+        from .modelprefs import ModelPrefs                     # modelprefs가 이 모듈(JobError)을 import한다
+        m, e, src = ModelPrefs(self.settings).pick(op)
+        args = {k: v for k, v in (("model", m), ("effort", e)) if src[k] == "page"}
+        return ({"model_args": args} if args else {}) | ({"model_warnings": src["warnings"]} if src.get("warnings") else {})
+
     def _new_job(self, kind, citekey, target, extra=None, op="explain"):
+        extra = (extra or {}) | self._model_fields(op)
         with self.lock:
             self._check_room(citekey, op)
             job = {"id": f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}", "kind": kind, "op": op,
@@ -539,7 +550,10 @@ class JobManager:
             cmd += ["--citekey", job["citekey"]]
         if op == "translate":
             cmd += self._trial_dirs()
-        return cmd + ["--", str(job["target"])]
+        ma = job.get("model_args") if isinstance(job.get("model_args"), dict) else {}
+        given = [x for k, flag in (("model", "--claude-model"), ("effort", "--claude-effort")) if isinstance(ma.get(k), str)
+                 for x in (flag, ma[k])]                    # paper_run이 줄별 목록으로 다시 검사한다
+        return cmd + (given + ["--model-source", "page"] if given else []) + ["--", str(job["target"])]
 
     def _loop(self):
         while True:
@@ -791,6 +805,10 @@ class JobManager:
             status = (out or {}).get("status")
             if out and out.get("attempts_log") is not None:
                 job["attempts_log"] = out.get("attempts_log")
+            mw = (out or {}).get("model_warnings")
+            if isinstance(mw, list) and mw:                   # paper_run이 실행할 때 본 대체 경고(줄에 넣을 때의 것과 겹치면 하나)
+                had = job.get("model_warnings") if isinstance(job.get("model_warnings"), list) else []
+                job["model_warnings"] = list(dict.fromkeys([*had, *(str(w)[:300] for w in mw)]))
             if code == 0 and status == "passed" and op_family(job_op(job)) == "translate":
                 cost = f", 확인된 비용 ${out['cost_usd']}" if out.get("cost_usd") is not None else ""
                 job.update(status="passed", note_run_id=out["run_id"], stage=None, cost_usd=out.get("cost_usd"),

@@ -7,6 +7,8 @@
   응답은 paper_run이 내보내지 않으므로 이 서버도 이유만 안다. 이 서버는 모델·바깥을 직접 부르지 않는다.
 - 정답 비노출: 개념의 요점(points)·질문의 모범 답안(answer)·채점 기준(rubric)·근거(evidence)와 아직 묻지 않은 질문은 서버 기록에만
   있다. 화면에는 public()이 허용 목록으로 고른 칸만 보낸다. 모범 답안은 그 질문이 6점 이상이 된 뒤에만 보낸다.
+- 형식 계약: session.json(FORMAT)과 PASS_SCORE는 주간 학습 status(paper-pipeline scripts/weekly_tutor.py)가 읽는다. 칸을 바꾸면 FORMAT을 올리고
+  그쪽도 고친다(tests/test_tutor.py WeeklyContractTest).
 - 기록: web/tutor/sessions/<citekey>/<세션 id>/session.json(진행), web/tutor/calls/<호출 id>/(call.json·request.json·stdout·stderr·cli/),
   web/tutor/usage.jsonl(사용 장부, 추가만), web/tutor/cache/(같은 입력의 결과). 다시 시작하면 세션에 archived 시각을 적어 보관하고 새
   세션을 만든다(지우지 않는다). PDF가 바뀌면(sha256) 그 세션으로는 더 부르지 않는다.
@@ -39,6 +41,7 @@ from .config import paper_os
 from .assistant import AssistantRunner, _num, _s, now_iso
 from .ideas import IdeasRunner, _cost, _str_list, main_model, one_line
 from .jobs import JobError, RunnerBusy, ensure_real_dir, open_nofollow, parse_output
+from .modelprefs import ModelPrefs
 
 FORMAT, CALL_FORMAT, CACHE_FORMAT = "paper-tutor/1", "paper-tutor-call/1", "paper-tutor-cache/1"
 ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{6}$")
@@ -231,6 +234,12 @@ def note(s):
         else:
             out["open"].append(f"Q{q['n']}: " + (f"{a['score']}/10(다시 답할 질문)" if a else "아직 묻지 않음"))
     return out
+
+
+def claude_effort(s):
+    """세션에 고정한 Claude 강도 → 요청 칸. 고르지 않았거나 옛 세션이면 빈 dict(지금과 같은 요청·재사용 키)."""
+    e = s.get("effort")
+    return {"effort": e} if isinstance(e, str) and e else {}
 
 
 def public(s):
@@ -509,10 +518,22 @@ def state(settings, citekey, store=None):
     store = store or TutorStore(settings)
     ck = catalog.normalize_citekey(citekey)
     s, archived = store.current(ck)
-    st = settings
-    return {"session": public(s) if s else None, "archived": archived, "usage": store.usage(ck), "goals": GOALS,
+    st, pm = settings, ModelPrefs(settings)
+    if s:                                                            # 진행 중인 세션은 시작할 때 고정한 값
+        model, effort = s.get("model"), claude_effort(s).get("effort")
+        v = s.get("verify") if isinstance(s.get("verify"), dict) else {}
+        codex = v.get("model") or pm.pick("tutor_verify")[0]
+        ms = s.get("model_source") if isinstance(s.get("model_source"), dict) else {}
+        srcs = [ms.get("tutor"), ms.get("tutor_verify")]
+    else:                                                            # 새로 시작하면 쓸 값
+        model, effort, src = pm.pick("tutor")
+        codex, _, vsrc = pm.pick("tutor_verify")
+        srcs = [src, vsrc]
+    warns = list(dict.fromkeys(w for x in srcs if isinstance(x, dict) and isinstance(x.get("warnings"), list)
+                               for w in x["warnings"] if isinstance(w, str)))       # 기본값으로 대신 부른 까닭(화면은 textContent)
+    return {"session": public(s) if s else None, "archived": archived, "usage": store.usage(ck), "goals": GOALS, "model_warnings": warns,
             "limits": {"daily_cost_usd": st.tutor_daily_cost_usd, "paper_cost_usd": st.tutor_paper_cost_usd, "daily_calls": st.tutor_daily_calls,
-                       "text_chars": st.tutor_text_chars, "pass_score": PASS_SCORE, "model": st.tutor_model, "codex_model": st.tutor_codex_model,
+                       "text_chars": st.tutor_text_chars, "pass_score": PASS_SCORE, "model": model, "effort": effort, "codex_model": codex,
                        "verify_max": VERIFY_MAX}}
 
 
@@ -654,10 +675,14 @@ class TutorRunner:
                 s["goal"] = goal
             else:
                 ids = self.store.session_ids(p["citekey"])
+                pm = ModelPrefs(self.settings)                       # 세션을 시작할 때 설정 화면 값을 고정한다(바꾸면 새 세션부터)
+                m, e, src = pm.pick("tutor")
+                vm, ve, vsrc = pm.pick("tutor_verify")
                 s = {"format": FORMAT, "id": new_id(ids[0] if ids else None), "citekey": p["citekey"], "title": p["title"], "created": now_iso(), "updated": None,
-                     "archived": None, "goal": goal, "model": self.settings.tutor_model, "pdf_sha256": _sha(p["pdf"].read_bytes()), "map": None,
+                     "archived": None, "goal": goal, "model": m, "effort": e, "verify": {"model": vm, "effort": ve},
+                     "model_source": {"tutor": src, "tutor_verify": vsrc}, "pdf_sha256": _sha(p["pdf"].read_bytes()), "map": None,
                      "progress": {}, "questions": None, "answers": {}, "verifications": [], "pending": None, "last": None}
-            return self._call(s, p, "map", {"op": "map", "model": self.settings.tutor_model})
+            return self._call(s, p, "map", {"op": "map", "model": s["model"]} | claude_effort(s))
 
     def set_goal(self, citekey, goal):
         if not isinstance(goal, str) or goal not in GOALS:
@@ -686,7 +711,7 @@ class TutorRunner:
                 raise JobError("이미 통과한 개념입니다.", 409)
             if any(a["text"] == t and a["status"] != "hidden" for a in pr["attempts"]):
                 raise JobError("앞에 보낸 설명과 같아 다시 부르지 않았습니다. 힌트 쪽을 읽고 고쳐서 설명하세요.", 409)
-            return self._call(s, p, "explain", {"op": "explain", "model": s["model"], "concept": c_request(c), "text": t}, c["id"], t)
+            return self._call(s, p, "explain", {"op": "explain", "model": s["model"], "concept": c_request(c), "text": t} | claude_effort(s), c["id"], t)
 
     def skip(self, citekey, cid):
         with self.lock:
@@ -707,7 +732,7 @@ class TutorRunner:
             if stage(s) != "questions" or s.get("questions"):
                 raise JobError("개념을 모두 통과하거나 건너뛴 뒤, 질문이 아직 없을 때 만듭니다.", 409)
             m = s["map"]
-            return self._call(s, p, "questions", {"op": "questions", "model": s["model"], "goal": s["goal"], "target": m["targets"][s["goal"]]["step"],
+            return self._call(s, p, "questions", {"op": "questions", "model": s["model"], **claude_effort(s), "goal": s["goal"], "target": m["targets"][s["goal"]]["step"],
                                                   "security": m["security"], "concepts": [c_request(c) for c in m["concepts"]],
                                                   "ladder": [": ".join(x for x in (st["title"], st["focus"], st["can_do"]) if x)[:200] for st in m["ladder"]]})
 
@@ -722,7 +747,7 @@ class TutorRunner:
             n = q["n"]                                               # 1.0 같은 값이 기록 이름이 되지 않게
             if any(a["text"] == t for a in s["answers"].get(str(n)) or []):
                 raise JobError("앞에 낸 답과 같아 다시 채점하지 않았습니다. 고쳐서 답하세요.", 409)
-            req = {"op": "grade", "model": s["model"], "concept": c_request(concept_of(s, q["concept"])), "text": t,
+            req = {"op": "grade", "model": s["model"], **claude_effort(s), "concept": c_request(concept_of(s, q["concept"])), "text": t,
                    "question": {k: q[k] for k in ("question", "answer", "rubric")} | {"page": q["evidence"]["page"]}}
             return self._call(s, p, "grade", req, n, t)
 
@@ -743,8 +768,15 @@ class TutorRunner:
                 c = concept_of(s, q["concept"])
                 items.append({"n": n, "question": q["question"], "text": last_answer(s, n)["text"],
                               "pages": sorted({*range(c["first"], c["last"] + 1), q["evidence"]["page"]})})
-            return self._call(s, p, "verify", {"op": "verify", "model": self.settings.tutor_codex_model, "effort": self.settings.tutor_codex_effort,
-                                               "items": items}, pick)
+            vm, ve = self._verify_engine(s)
+            return self._call(s, p, "verify", {"op": "verify", "model": vm, "effort": ve, "items": items}, pick)
+
+    def _verify_engine(self, s):
+        """표본 검증 Codex (모델, 강도): 세션에 고정한 값. 이 기능 전에 만든 세션은 지금 설정 화면 값(없으면 tutor_codex_*)."""
+        v = s.get("verify")
+        if isinstance(v, dict) and isinstance(v.get("model"), str) and isinstance(v.get("effort"), str):
+            return v["model"], v["effort"]
+        return ModelPrefs(self.settings).pick("tutor_verify")[:2]
 
     def restart(self, citekey):
         with self.lock:
@@ -808,7 +840,7 @@ class TutorRunner:
             raise JobError(f"이 논문의 확인된 튜터 비용 ${u['paper_cost_usd']}이(가) 상한 ${st.tutor_paper_cost_usd}에 이르렀습니다.", 429)
         cid = self.store.new_call_id()
         rec = {"format": CALL_FORMAT, "id": cid, "citekey": ck, "session": s["id"], "op": op, "target": target, "engine": "codex" if op == "verify" else "claude",
-               "model": request["model"], "key": key, "created": now_iso(), "ended": None, "status": "pending", "counted": True, "cost_usd": None,
+               "model": request["model"], "effort": request.get("effort"), "key": key, "created": now_iso(), "ended": None, "status": "pending", "counted": True, "cost_usd": None,
                "cost_unknown": True, "models": [], "model_seconds": None, "wall_seconds": None, "tokens": None, "context": None, "failure": None,
                "message": "실행 중(호출 예약됨)", "processes": None, "result": None}
         reserved = False

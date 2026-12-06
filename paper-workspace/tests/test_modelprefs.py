@@ -1,0 +1,465 @@
+"""AI 모델·강도 설정 화면(app/modelprefs.py, /settings) 시험: 저장(폴더 0700·파일 0600, 원자적, 다른 프로세스와 차례), 깨진 파일·링크는
+덮어쓰지 않음(409), 목록 밖·모르는 칸은 400, 요청 경계(머리글·Origin·Host·LAN 로그인·본문 4KiB), 아이디어·읽은 논문·튜터 요청에
+고른 값만 들어가고 기본값이면 지금과 같은 요청, 튜터는 세션을 시작할 때 고정. 진짜 data·claude·codex는 쓰지 않는다(가짜 paper_run)."""
+import json
+import os
+import stat
+import subprocess
+import sys
+import unittest
+from unittest import mock
+
+import helpers
+import paper_models
+import test_ideas
+import test_jobs
+import test_readideas
+import test_tutor
+from app import lan as lanmod
+from app import modelprefs as mp
+from app import readmarks
+from app.jobs import JobError
+from app.modelprefs import ModelPrefs
+from app.server import create_app
+from test_reading import Base
+
+BASE = "http://127.0.0.1:8765"
+CHOICE = {"tutor": {"model": "haiku", "effort": "high"}, "tutor_verify": {"model": "gpt-6-luna", "effort": "low"},
+          "ideas": {"model": "sonnet", "effort": "low"}, "explain": {"model": "fable", "effort": "max"}}
+
+
+def put(settings, data):
+    f = settings.data_dir / "settings" / "models.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(data if isinstance(data, bytes) else json.dumps({"format": paper_models.FORMAT, "features": data}).encode("utf-8"))
+    return f
+
+
+class StoreTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.prefs = ModelPrefs(self.settings)
+        self.file = self.env.data / "settings" / "models.json"
+
+    def test_first_state_is_defaults_and_reading_writes_nothing(self):
+        v = self.prefs.view()
+        self.assertEqual([r["key"] for r in v["rows"]], ["explain", "translate", "tutor", "tutor_verify", "ideas", "read", "read_check"])
+        self.assertTrue(all(r["model"] is None and r["effort"] is None for r in v["rows"]))
+        rows = {r["key"]: r for r in v["rows"]}
+        self.assertEqual(rows["tutor_verify"]["default"], {"model": self.settings.tutor_codex_model, "effort": self.settings.tutor_codex_effort})
+        self.assertEqual(rows["explain"]["default"]["effort"], None)                       # Claude 강도는 넘기지 않는 것이 기본
+        self.assertEqual((rows["read_check"]["engine"], rows["read"]["engine"]), ("codex", "claude"))
+        self.assertIn("fable", rows["explain"]["models"])
+        self.assertNotIn("fable", rows["tutor"]["models"])
+        self.assertEqual((v["warnings"], v["broken"]), ([], None))
+        self.assertEqual(self.prefs.pick("ideas"), (self.settings.ideas_model, None, {"model": "default", "effort": "default"}))
+        self.assertFalse(self.file.parent.exists())
+
+    def test_save_permissions_and_values(self):
+        v = self.prefs.save({"features": CHOICE | {"read": {"model": None, "effort": None}}})
+        rows = {r["key"]: r for r in v["rows"]}
+        self.assertEqual((rows["tutor"]["model"], rows["tutor"]["effort"], rows["read"]["model"]), ("haiku", "high", None))
+        d = json.loads(self.file.read_text("utf-8"))
+        self.assertEqual((d["format"], set(d["features"])), (paper_models.FORMAT, set(CHOICE)))
+        self.assertRegex(d["updated"], r"^20\d\d-\d\d-\d\dT")
+        helpers.assert_mode(self, self.file, 0o600)
+        helpers.assert_mode(self, self.file.parent, 0o700)
+        self.assertEqual({p.name for p in self.file.parent.iterdir()}, {"models.json", "write.lock"})
+        self.assertEqual(self.prefs.pick("tutor_verify"), ("gpt-6-luna", "low", {"model": "page", "effort": "page"}))
+        self.prefs.save({"features": {}})                                                 # 모두 기본값 따름
+        self.assertEqual(self.prefs.pick("tutor")[:2], (self.settings.tutor_model, None))
+
+    def test_out_of_list_and_unknown_fields_are_400_and_nothing_is_written(self):
+        for body in ({"features": {"tutor": {"model": "fable"}}}, {"features": {"ideas": {"effort": "max"}}},
+                     {"features": {"read_check": {"effort": "ultra"}}}, {"features": {"tutor_verify": {"model": "opus"}}},
+                     {"features": {"explain": {"model": "opus", "engine": "codex"}}}, {"features": {"assistant": {"model": "opus"}}},
+                     {"features": []}, {"features": {"explain": "opus"}}, {}, {"features": {}, "extra": 1}):
+            with self.subTest(body=body), self.assertRaises(JobError) as cm:
+                self.prefs.save(body)
+            self.assertEqual(cm.exception.status, 400)
+        self.assertFalse(self.file.exists())
+
+    def test_broken_files_are_shown_and_never_overwritten(self):
+        for raw in (b"", b"{", b"[]", b"\xff\xfe", b"[" * 100_000, b'{"format": "x", "features": {}}', b" " * (paper_models.MAX_BYTES + 1)):
+            with self.subTest(raw=raw[:30]):
+                put(self.settings, raw)
+                v = self.prefs.view()
+                self.assertTrue(v["broken"])
+                self.assertIn("기본값", v["warnings"][0])
+                m, e, src = ModelPrefs(self.settings).pick("tutor")
+                self.assertEqual((m, e, src["model"], src["effort"]), (self.settings.tutor_model, None, "default", "default"))
+                self.assertEqual(len(src["warnings"]), 1)
+                self.assertIn("기본값", src["warnings"][0])                                # 개수가 아니라 화면에 보일 문장
+                with self.assertRaises(JobError) as cm:
+                    self.prefs.save({"features": CHOICE})
+                self.assertEqual(cm.exception.status, 409)
+                self.assertIn("덮어쓰지 않았습니다", str(cm.exception))
+                self.assertNotIn(str(self.env.root), str(cm.exception))
+                self.assertEqual(self.file.read_bytes(), raw)
+        put(self.settings, CHOICE)                                                         # 고치면 다시 된다
+        self.prefs.save({"features": {"ideas": {"model": "haiku", "effort": None}}})
+
+    def test_one_action_reads_the_file_once_and_the_cli_reads_the_same_file(self):
+        put(self.settings, CHOICE)
+        with mock.patch.object(paper_models, "read", wraps=paper_models.read) as rd:
+            pm = ModelPrefs(self.settings)
+            self.assertEqual((pm.pick("tutor")[0], pm.pick("tutor_verify")[0]), ("haiku", "gpt-6-luna"))
+            self.assertEqual(rd.call_count, 1)                                             # 세션의 튜터·검증 값이 같은 판에서 온다
+            pm.save({"features": {"tutor": {"model": "sonnet", "effort": None}}})
+            self.assertEqual(pm.pick("tutor")[0], "sonnet")                                 # 저장한 뒤에는 다시 읽는다
+        import paper_paths
+        from app.config import default_settings
+        self.assertEqual(ModelPrefs(default_settings()).file, paper_paths.MODEL_PREFS)       # 실제 서버(data_dir 그대로)는 paper_run·doctor와 같은 파일
+
+    def test_one_bad_row_only_falls_back(self):
+        put(self.settings, {"tutor": {"model": "fable", "effort": "high"}, "ideas": {"model": "haiku"}})
+        v = self.prefs.view()
+        self.assertIsNone(v["broken"])
+        self.assertEqual(len(v["warnings"]), 1)
+        self.assertEqual(self.prefs.pick("tutor"), (self.settings.tutor_model, "high",
+                                                    {"model": "default", "effort": "page", "warnings": ["tutor.model: 목록 밖 값이라 기본값을 씀"]}))
+        self.assertEqual(self.prefs.pick("ideas"), ("haiku", None, {"model": "page", "effort": "default"}))   # 다른 줄의 경고는 이 줄 결과에 붙이지 않는다
+        self.prefs.save({"features": CHOICE})                                              # 목록 밖 줄은 저장으로 고칠 수 있다(깨진 파일이 아님)
+
+    def test_links_and_special_files_are_refused(self):
+        outside = self.env.root / "outside.json"
+        outside.write_text(json.dumps({"format": paper_models.FORMAT, "features": CHOICE}), encoding="utf-8")
+        want = outside.read_bytes()
+        self.file.parent.mkdir()
+        for make in (lambda: self.file.symlink_to(outside), lambda: self.file.symlink_to(self.env.root / "gone"), lambda: self.file.mkdir(),
+                     *([lambda: os.mkfifo(self.file)] if hasattr(os, "mkfifo") else [])):
+            make()
+            with self.subTest(kind=stat.filemode(self.file.lstat().st_mode)):
+                self.assertEqual(ModelPrefs(self.settings).pick("ideas")[2]["model"], "default")        # 링크 너머 값을 쓰지 않는다
+                with self.assertRaises(JobError):
+                    self.prefs.save({"features": {"ideas": {"model": "haiku"}}})
+                self.assertEqual(outside.read_bytes(), want)
+            self.file.rmdir() if self.file.is_dir() and not self.file.is_symlink() else self.file.unlink()
+        for name in ("models.json.tmp", "write.lock"):
+            p = self.file.parent / name
+            p.unlink(missing_ok=True)
+            p.symlink_to(outside)
+            with self.subTest(name=name), self.assertRaises(JobError):
+                self.prefs.save({"features": {"ideas": {"model": "haiku"}}})
+            self.assertEqual(outside.read_bytes(), want)
+            p.unlink()
+        for p in self.file.parent.iterdir():
+            p.unlink()
+        self.file.parent.rmdir()
+        self.file.parent.symlink_to(self.env.root, target_is_directory=True)
+        with self.assertRaises(JobError):
+            self.prefs.save({"features": {"ideas": {"model": "haiku"}}})
+        self.assertFalse((self.env.root / "models.json").exists())
+
+    def test_failed_write_keeps_the_file(self):
+        self.prefs.save({"features": CHOICE})
+        want = self.file.read_bytes()
+        with mock.patch.object(readmarks.paper_os, "replace", side_effect=OSError(28, "No space left on device")):
+            with self.assertRaises(JobError) as cm:
+                self.prefs.save({"features": {}})
+        self.assertEqual(cm.exception.status, 500)
+        self.assertEqual(self.file.read_bytes(), want)
+        self.assertFalse(self.file.with_suffix(".json.tmp").exists())
+
+    def test_busy_lock_is_503(self):
+        with mock.patch.object(readmarks, "LOCK_WAIT", 0.1), mock.patch.object(readmarks.paper_os, "lock", side_effect=BlockingIOError):
+            with self.assertRaises(JobError) as cm:
+                self.prefs.save({"features": CHOICE})
+        self.assertEqual(cm.exception.status, 503)
+        self.assertIn("모델 설정", str(cm.exception))
+        self.prefs.save({"features": CHOICE})                                              # 잠금이 남지 않는다
+
+    def test_two_servers_take_turns(self):
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[1] + '/tests')\nimport helpers\n"
+                "from pathlib import Path\nfrom app.config import Settings\nfrom app.modelprefs import ModelPrefs\n"
+                "d = Path(sys.argv[2])\nm = ModelPrefs(Settings(workspace=d, pipeline_root=d, pipeline_python=d, papers_dir=d, data_dir=d))\n"
+                "[m.save({'features': {'ideas': {'model': sys.argv[3], 'effort': None}}}) for _ in range(10)]")
+        ps = [subprocess.Popen([sys.executable, "-B", "-c", code, str(helpers.PROJECT), str(self.env.data), w], stderr=subprocess.PIPE)
+              for w in ("opus", "sonnet", "haiku")]
+        for p in ps:
+            err = p.communicate(timeout=60)[1]
+            self.assertEqual(p.returncode, 0, err)
+        prefs, warns = paper_models.load(self.file)                                         # 깨지지 않고 셋 중 하나
+        self.assertEqual(warns, [])
+        self.assertIn(prefs["ideas"]["model"], ("opus", "sonnet", "haiku"))
+
+    def test_effort_env_is_warned(self):
+        with mock.patch.dict(os.environ, {mp.EFFORT_ENV: "low"}):
+            w = self.prefs.view()["warnings"]
+        self.assertEqual(len(w), 1)
+        self.assertIn(mp.EFFORT_ENV, w[0])
+        self.assertNotIn("low", w[0])
+
+    def test_assistants_are_read_only(self):
+        a = self.settings.assistants_path
+        before = a.read_bytes() if a.exists() else None
+        v = self.prefs.view()
+        self.assertIn("assistants", v)
+        self.prefs.save({"features": CHOICE})
+        self.assertEqual(a.read_bytes() if a.exists() else None, before)
+
+
+class ApiTests(Base):
+    LAN_IP, PORT = "192.168.50.22", 8798
+
+    def app(self, lan=None):
+        return create_app(self.settings, None, lan=lan)
+
+    def post(self, c, data, headers=None, base=BASE):
+        return c.post("/api/settings/models", base_url=base, json=data, headers={"X-Paper-Workspace": "1", "Origin": base} if headers is None else headers)
+
+    def test_page_get_and_save(self):
+        c = self.app().test_client()
+        r = c.get("/settings", base_url=BASE)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(b"settings.js", r.data)
+        r.close()
+        d = c.get("/api/settings/models", base_url=BASE).get_json()
+        self.assertEqual(len(d["rows"]), 7)
+        self.assertFalse((self.env.data / "settings").exists())                              # GET은 쓰지 않는다
+        r = self.post(c, {"features": {"explain": {"model": "fable", "effort": "max"}}})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(next(x for x in r.get_json()["rows"] if x["key"] == "explain")["effort"], "max")
+        self.assertEqual(self.post(c, {"features": {"tutor": {"model": "fable"}}}).status_code, 400)
+        self.assertEqual(self.post(c, {"features": {"explain": {"model": "opus"}}, "pad": "가" * 3000}).status_code, 413)
+        self.assertEqual(c.get("/api/settings/models", base_url=BASE).get_json()["rows"][0]["model"], "fable")
+        self.assertNotIn(str(self.env.root), json.dumps(d, ensure_ascii=False))
+
+    def test_broken_file_is_409_and_kept(self):
+        f = put(self.settings, b"{broken")
+        c = self.app().test_client()
+        d = c.get("/api/settings/models", base_url=BASE).get_json()
+        self.assertTrue(d["broken"])
+        self.assertEqual(self.post(c, {"features": {}}).status_code, 409)
+        self.assertEqual(f.read_bytes(), b"{broken")
+
+    def test_body_limit_counts_real_bytes_without_content_length(self):
+        """Codex 검토 R2: Content-Length가 없는 본문(wsgi.input_terminated)도 4 KiB를 넘으면 413이고 저장하지 않는다."""
+        c = self.app().test_client()
+        big = json.dumps({"features": {"explain": {"model": "sonnet"}}}) + " " * 5000
+        small = json.dumps({"features": {"explain": {"model": "sonnet"}}})
+        hdr = {"X-Paper-Workspace": "1", "Origin": BASE, "Content-Type": "application/json"}
+        for body, want in ((big, 413), (small, 200)):
+            with self.subTest(size=len(body)):
+                r = c.post("/api/settings/models", base_url=BASE, data=body, headers=hdr,
+                           environ_overrides={"CONTENT_LENGTH": "", "wsgi.input_terminated": True})
+                self.assertEqual(r.status_code, want)
+                self.assertEqual(self.env.data.joinpath("settings", "models.json").exists(), want == 200)
+        self.assertEqual(c.post("/api/related/explore", base_url=BASE, data=big, headers=hdr,
+                                environ_overrides={"CONTENT_LENGTH": "", "wsgi.input_terminated": True}).status_code, 413)   # 같은 도우미
+
+    def test_real_chunked_request_is_limited(self):
+        import http.client
+        import logging
+        import threading
+        from app.server import make_local_server
+        logging.getLogger("werkzeug").setLevel(logging.ERROR)
+        server = make_local_server(0, self.app())
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        base = f"http://127.0.0.1:{server.server_port}"
+        for pad, want in ((5000, 413), (0, 200)):
+            with self.subTest(pad=pad):
+                conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+                body = (json.dumps({"features": {"ideas": {"model": "haiku"}}}) + " " * pad).encode()
+                conn.request("POST", "/api/settings/models", body=iter([body[:1000], body[1000:]]), encode_chunked=True,
+                             headers={"X-Paper-Workspace": "1", "Origin": base, "Content-Type": "application/json", "Transfer-Encoding": "chunked"})
+                r = conn.getresponse()
+                r.read()
+                conn.close()
+                self.assertEqual(r.status, want)
+        import socket
+        import time
+        with socket.create_connection(("127.0.0.1", server.server_port), timeout=5) as sock:   # Codex 재검토 N1: 선언만 큰 요청
+            sock.sendall((f"POST /api/settings/models HTTP/1.1\r\nHost: 127.0.0.1:{server.server_port}\r\nOrigin: {base}\r\n"
+                          "X-Paper-Workspace: 1\r\nContent-Type: application/json\r\nContent-Length: 5000\r\n\r\n").encode())
+            t0 = time.monotonic()
+            head = sock.recv(64)                                                           # 본문을 보내지 않는다(기다리면 5초 뒤 timeout)
+            self.assertTrue(head.startswith(b"HTTP/1.1 413"), head)
+            self.assertLess(time.monotonic() - t0, 3)
+
+    def test_request_boundaries(self):
+        c = self.app().test_client()
+        body = {"features": {"ideas": {"model": "haiku"}}}
+        self.assertEqual(self.post(c, body, headers={}).status_code, 403)
+        self.assertEqual(self.post(c, body, headers={"X-Paper-Workspace": "1", "Origin": "http://evil.example"}).status_code, 403)
+        self.assertEqual(self.post(c, body, base="http://evil.example:8765").status_code, 403)
+        self.assertEqual(c.get("/api/settings/models", base_url="http://evil.example:8765").status_code, 403)
+        self.assertEqual(c.get("/settings", base_url="http://evil.example:8765").status_code, 403)
+        self.assertFalse((self.env.data / "settings").exists())
+
+    def test_lan_needs_login(self):
+        from test_lan import PW, make_gate
+        gate, _ = make_gate(lanmod.lan_dir(self.settings), ip=self.LAN_IP, port=self.PORT)
+        base = f"http://{self.LAN_IP}:{self.PORT}"
+        c = self.app(lan=gate).test_client()
+        c.environ_base.update({"REMOTE_ADDR": "192.168.50.10", "paper_ws.listener": "lan"})
+        body = {"features": {"ideas": {"model": "haiku"}}}
+        self.assertEqual(c.get("/api/settings/models", base_url=base).status_code, 401)
+        self.assertEqual(c.get("/settings", base_url=base).status_code, 401)
+        self.assertEqual(self.post(c, body, base=base).status_code, 401)
+        self.assertFalse((self.env.data / "settings").exists())
+        self.assertEqual(c.post("/api/login", base_url=base, json={"password": PW}, headers={"X-Paper-Workspace": "1", "Origin": base}).status_code, 200)
+        self.assertEqual(c.get("/api/settings/models", base_url=base).status_code, 200)
+        self.assertEqual(self.post(c, body, base=base).status_code, 200)
+
+
+class IdeasWiring(test_ideas.Base):
+    def test_default_request_is_unchanged_and_choice_is_passed(self):
+        rec = self.start_wait((test_ideas.CK,))
+        req = self.calls()[0]["req"]
+        self.assertEqual(req["model"], self.settings.ideas_model)
+        self.assertNotIn("effort", req)                                                   # 기본값이면 지금과 같은 요청
+        self.assertEqual((rec["model"], rec["effort"], rec["model_source"]), (self.settings.ideas_model, None, {"model": "default", "effort": "default"}))
+        put(self.settings, CHOICE)
+        rec = self.start_wait((test_ideas.CK,))
+        req = self.calls()[1]["req"]
+        self.assertEqual((req["model"], req["effort"]), ("sonnet", "low"))
+        self.assertEqual((rec["model"], rec["effort"], rec["model_source"]), ("sonnet", "low", {"model": "page", "effort": "page"}))
+        self.assertEqual(self.runner.limits()["model"], "sonnet")
+
+
+    def test_fallback_warning_is_shown_with_the_result(self):
+        """Codex 검토 R3: 깨진 설정 파일로 기본값을 썼으면 결과 화면이 읽는 warnings에 그 문장이 있다(개수만이 아님)."""
+        put(self.settings, b"{broken")
+        rec = self.start_wait((test_ideas.CK,))
+        self.assertEqual(rec["model"], self.settings.ideas_model)
+        self.assertTrue(any("모델 설정 파일" in w and "기본값" in w for w in rec["warnings"]), rec["warnings"])
+
+
+class ReadingWiring(test_readideas.Base):
+    def test_gaps_use_the_ideas_row(self):
+        self.run_op()
+        req = self.model_calls()[0]["req"]
+        self.assertEqual(req["model"], self.settings.ideas_model)
+        self.assertNotIn("effort", req)
+        put(self.settings, {"ideas": {"model": "haiku", "effort": "medium"}})
+        rec = self.run_op(again=True)
+        req = self.model_calls()[1]["req"]
+        self.assertEqual((req["model"], req["effort"], rec["model_source"]["effort"]), ("haiku", "medium", "page"))
+
+
+    def test_fallback_warning_is_shown_with_the_result(self):
+        put(self.settings, {"ideas": {"model": "fable"}})
+        rec = self.run_op()
+        self.assertEqual(rec["warnings"], ["ideas.model: 목록 밖 값이라 기본값을 씀"])
+
+
+class TutorWiring(test_tutor.Base):
+    def test_fallback_warning_is_in_the_state(self):
+        put(self.settings, b"{broken")
+        self.assertIn("기본값", " ".join(self.runner.state(test_tutor.CK)["model_warnings"]))   # 새 세션에 쓸 값
+        self.to_explain()
+        self.assertIn("기본값", " ".join(self.runner.state(test_tutor.CK)["model_warnings"]))   # 시작할 때 고정한 세션의 값
+        put(self.settings, CHOICE)
+        self.assertEqual(self.runner.state(test_tutor.CK)["model_warnings"][:1], self.session()["model_source"]["tutor"]["warnings"][:1])
+
+    def test_session_fixes_values_at_start(self):
+        put(self.settings, CHOICE)
+        self.to_explain()
+        self.assertEqual((self.calls("map")[0]["req"]["model"], self.calls("map")[0]["req"]["effort"]), ("haiku", "high"))
+        s = self.session()
+        self.assertEqual((s["model"], s["effort"], s["verify"]), ("haiku", "high", {"model": "gpt-6-luna", "effort": "low"}))
+        self.assertEqual(self.runner.state(test_tutor.CK)["limits"]["model"], "haiku")
+        put(self.settings, {"tutor": {"model": "opus", "effort": "low"}, "tutor_verify": {"model": "gpt-6.2-astra", "effort": "xhigh"}})
+        self.to_questions_from_explain()
+        for op in ("explain", "questions"):
+            req = self.calls(op)[-1]["req"]
+            self.assertEqual((req["model"], req["effort"]), ("haiku", "high"), op)     # 세션 중에 바꿔도 그 세션은 처음 값
+        for n, m in ((1, "SCORE9"), (2, "SCORE7"), (3, "SCORE6"), (4, "SCORE10")):
+            self.do(self.runner.answer, n, f"{n}번 답", mode=m)
+        self.assertEqual(self.calls("grade")[-1]["req"]["effort"], "high")
+        self.do(self.runner.verify, mode="OK")
+        req = self.calls("verify")[0]["req"]
+        self.assertEqual((req["model"], req["effort"]), ("gpt-6-luna", "low"))
+        self.runner.restart(test_tutor.CK)                                                 # 새 세션부터 새 값
+        self.do(self.runner.start, "present", mode="OK")
+        req = self.calls("map")[-1]["req"]
+        self.assertEqual((req["model"], req["effort"]), ("opus", "low"))
+
+    def test_no_file_keeps_todays_requests(self):
+        self.to_explain()
+        req = self.calls("map")[0]["req"]
+        self.assertEqual((req["op"], req["model"]), ("map", self.settings.tutor_model))
+        self.assertNotIn("effort", req)                                                   # 파일이 없으면 지금과 같은 요청
+        self.assertIsNone(self.session()["effort"])
+
+    def to_questions_from_explain(self):
+        for c in ("c1", "c2"):
+            self.do(self.runner.explain, c, test_tutor.E1)
+        return self.do(self.runner.make_questions)
+
+    def test_old_session_without_fixed_values_still_works(self):
+        self.to_explain()
+        s = self.session()
+        for k in ("effort", "verify", "model_source"):
+            s.pop(k)
+        self.runner.store.save_session(s)
+        self.to_questions_from_explain()
+        self.assertNotIn("effort", self.calls("questions")[-1]["req"])
+        for n in (1, 2, 3, 4):
+            self.do(self.runner.answer, n, f"{n}번 답", mode="SCORE9")
+        self.do(self.runner.verify, mode="OK")
+        req = self.calls("verify")[0]["req"]
+        self.assertEqual((req["model"], req["effort"]), (self.settings.tutor_codex_model, self.settings.tutor_codex_effort))
+
+
+class JobsWiring(test_jobs.JobTestBase):
+    """Codex 검토 R4·R3: 웹 해설·번역은 줄에 넣을 때 이 서버(data_dir)의 화면 값을 인자로 고정하고, 대체 경고를 작업에 남긴다."""
+
+    def test_no_file_keeps_todays_argv(self):
+        m = self.manager(lambda cmd: {}, start_worker=False)
+        self.assertEqual(m.command(m.submit_citekey("alpha2025x"))[2:], ["explain", "--", "alpha2025x"])
+        self.assertEqual(m.command(m.submit_translate("beta2024y"))[2:], ["translate", "--", "beta2024y"])
+        self.assertNotIn("model_args", m.list()[0])
+
+    def test_page_values_are_fixed_when_queued(self):
+        self.assertNotEqual(self.s.data_dir, __import__("paper_paths").WEB)                    # 별도 data_dir(시험 인스턴스와 같은 경우)
+        put(self.s, {"explain": {"model": "sonnet"}, "translate": {"effort": "low"}})
+        m = self.manager(lambda cmd: {}, start_worker=False)
+        job, tr = m.submit_citekey("alpha2025x"), m.submit_translate("beta2024y")
+        put(self.s, {"explain": {"model": "haiku", "effort": "high"}})                         # 줄에 넣은 뒤에 바꿔도 그 작업은 그때 값
+        self.assertEqual(m.command(job)[2:], ["explain", "--claude-model", "sonnet", "--model-source", "page", "--", "alpha2025x"])
+        self.assertEqual(m.command(tr)[2:], ["translate", "--claude-effort", "low", "--model-source", "page", "--", "beta2024y"])
+
+    def test_fallback_warnings_reach_the_job(self):
+        put(self.s, {"explain": {"model": "gpt-6.2-sol"}})
+        out = json.loads(test_jobs.passed_out("alpha2025x")) | {"model_warnings": ["explain.model: 목록 밖 값이라 기본값을 씀", "다른 경고"]}
+        m = self.manager(lambda cmd: {"code": 0, "stdout": json.dumps(out)})
+        job = m.submit_citekey("alpha2025x")
+        self.assertEqual(job["model_warnings"], ["explain.model: 목록 밖 값이라 기본값을 씀"])
+        self.assertTrue(self.done(m, job["id"]))
+        self.assertEqual(m.get(job["id"])["model_warnings"], ["explain.model: 목록 밖 값이라 기본값을 씀", "다른 경고"])   # 겹치면 하나
+
+
+class StaticTests(unittest.TestCase):
+    STATIC = helpers.PROJECT / "app" / "static"
+
+    def test_page_builds_no_html_and_calls_no_outside(self):
+        js = (self.STATIC / "js" / "settings.js").read_text("utf-8")
+        self.assertNotRegex(js, r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|https?://")
+        html = (self.STATIC / "settings.html").read_text("utf-8")
+        self.assertNotRegex(html, r"https?://|<script(?![^>]*src=\"/static/)")
+        for name in ("settings.js", "more.js", "lanbar.js"):
+            self.assertIn(f'src="/static/js/{name}"', html)
+
+    def test_every_page_links_to_settings_inside_the_phone_menu(self):
+        for page in ("index.html", "paper.html", "ideas.html", "reading.html"):
+            with self.subTest(page=page):
+                self.assertIn('<a class="topbar-link" href="/settings" data-more>AI 모델 설정</a>', (self.STATIC / page).read_text("utf-8"))
+        self.assertNotRegex((self.STATIC / "index.html").read_text("utf-8"), r'id="moreBtn"[^>]*\shidden')   # 목록 화면도 ⋯로 설정을 연다
+
+    def test_fallback_warnings_are_drawn_as_text(self):
+        lst = (self.STATIC / "js" / "list.js").read_text("utf-8")
+        self.assertIn('querySelectorAll("[data-mw]").forEach((e) => { e.textContent', lst)
+        self.assertIn("d.model_warnings", (self.STATIC / "js" / "tutor.js").read_text("utf-8"))
+
+    def test_costly_warning_matches_the_decision(self):
+        js = (self.STATIC / "js" / "settings.js").read_text("utf-8")
+        for word in ("Fable은 Opus의 약 2배 단가", "$10", "달러 상한이 없습니다"):
+            self.assertIn(word, js)
+
+
+if __name__ == "__main__":
+    unittest.main()

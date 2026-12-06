@@ -70,37 +70,47 @@ class ReadMarks:
                 os.close(fd)                                       # 잠금도 함께 풀린다
 
     def _flock(self):
-        fd = None
-        try:
-            ensure_real_dir(self.dir, self.settings.data_dir)
-            os.chmod(self.dir, 0o700)
-            fd = paper_os.open_nofollow(self.dir / "write.lock", os.O_RDWR | os.O_CREAT, 0o600)
-            end = time.monotonic() + LOCK_WAIT
-            while True:
-                try:
-                    paper_os.lock(fd)
-                    return fd
-                except BlockingIOError:
-                    if time.monotonic() > end:
-                        raise JobError("다른 서버가 읽음 기록을 쓰는 중입니다. 잠시 뒤 다시 하세요.", 503)
-                    time.sleep(0.05)
-        except BaseException as e:
-            if fd is not None:
-                os.close(fd)
-            if isinstance(e, OSError):
-                raise JobError(f"읽음 기록 폴더를 쓸 수 없습니다({_why(e)}).", 500)
-            raise
+        return flock_dir(self.dir, self.settings.data_dir, "읽음 기록")
 
     def _write(self, d):
-        tmp = self.file.with_suffix(".json.tmp")
-        if tmp.is_file() and not paper_os.is_link(tmp):                 # 남은 임시 파일은 이름만 지운다(하드 링크일 수 있어 비우지 않는다, jobs.py와 같음)
-            tmp.unlink()
-        with open_nofollow(tmp, "w", exclusive=True) as f:
-            f.write(json.dumps(d, ensure_ascii=False, indent=1))
-            f.flush()
-            os.fsync(f.fileno())
-        try:
-            paper_os.replace(tmp, self.file)
-        except OSError:
-            tmp.unlink(missing_ok=True)
-            raise
+        write_json(self.file, d)
+
+
+def flock_dir(folder, data_dir, what):
+    """웹 상태 폴더(data_dir 안의 진짜 폴더, 0700)의 write.lock을 잡는다 → 파일 기술자(닫으면 풀린다). 설정 화면(modelprefs)도 쓴다."""
+    fd = None
+    try:
+        ensure_real_dir(folder, data_dir)
+        os.chmod(folder, 0o700)
+        fd = paper_os.open_nofollow(folder / "write.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        end = time.monotonic() + LOCK_WAIT
+        while True:
+            try:
+                paper_os.lock(fd)
+                return fd
+            except BlockingIOError:
+                if time.monotonic() > end:
+                    raise JobError(f"다른 서버가 {what}을 쓰는 중입니다. 잠시 뒤 다시 하세요.", 503)
+                time.sleep(0.05)
+    except BaseException as e:
+        if fd is not None:
+            os.close(fd)
+        if isinstance(e, OSError):
+            raise JobError(f"{what} 폴더를 쓸 수 없습니다({_why(e)}).", 500)
+        raise
+
+
+def write_json(file, d):
+    """새 임시 파일(0600)에 다 쓰고 fsync한 뒤 원자적으로 바꾼다. 실패하면 임시 파일을 지우고 올린다(원래 파일은 그대로)."""
+    tmp = file.with_suffix(".json.tmp")
+    if tmp.is_file() and not paper_os.is_link(tmp):                 # 남은 임시 파일은 이름만 지운다(하드 링크일 수 있어 비우지 않는다, jobs.py와 같음)
+        tmp.unlink()
+    with open_nofollow(tmp, "w", exclusive=True) as f:
+        f.write(json.dumps(d, ensure_ascii=False, indent=1))
+        f.flush()
+        os.fsync(f.fileno())
+    try:
+        paper_os.replace(tmp, file)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise

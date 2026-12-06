@@ -81,7 +81,7 @@
 
 | 하는 일 | 명령 |
 |---|---|
-| 상태 보기(주차별 PDF·준비·안내) | `./paper-run weekly status` |
+| 상태 보기(주차별 PDF·준비·안내, 7일 튜터 계획을 켰으면 튜터 진행) | `./paper-run weekly status` |
 | 다음 논문 준비(멈춘 run은 resume) | `./paper-run weekly prepare` (`--dry-run` 대상만, `--week N` 지정) |
 | 이번 주 안내 생성(full·reading-only·skeleton) | `./paper-run weekly guide` (`--out DIR` 시험 저장, `--new-version` v2, `--skeleton` 모델 없이) |
 | 저장된 안내 점검 | `./paper-run weekly check "<안내.md>"` |
@@ -91,6 +91,7 @@
 - 안내의 사실 문장은 verified 검증 노트의 행 ID·쪽으로만 쓰고, 산문(1·2·5.3·6절)은 도구 없는 Claude 1회(점검 불통과면 1회 더)로 받아 guide_check(근거 행·쪽·숫자 글자 일치, 7절 보존)를 통과한 것만 싣는다. 7절은 사용자 작성란이다.
 - 커리큘럼 칸: `connection_elements`(6절 연결 요소, 목록 또는 `이름: 표시 이름`), `guide_dir`(절대 경로), `notion:`(선택), `gate`(선택), `curriculum_label`·`prepare_slot`(안내 글에 덧붙이는 말). 연구주제 요약은 `research.md`에서 넣는다.
 - 기록: `<기록 폴더>/weekly/progress.jsonl`(추가만), 잠금 `weekly/lock`, 산문 원본·프롬프트·로그 `weekly/{prose,prompts,raw,logs}`.
+- 7일 튜터 계획(선택, `scripts/weekly_tutor.py`): `<자료 폴더>/config/weekly-tutor.yaml`이 있으면(예시 `config/examples/weekly-tutor.yaml`) 안내 0절 뒤에 "이번 주 7일 계획 (튜터)" 절(1일 지도·2~4일 설명·5~6일 질문·7일 한 장 노트와 끝낸 것으로 보는 기준, 튜터 탭 링크 `<바탕 주소>/paper/<citekey>?tab=tutor`)을 넣고, status 주차마다 `tutor`(state·day_today·done_through·behind·개념·질문 개수·내보냄 여부)를 더한다. 모델 호출·쓰기 없음. status만 웹 상태 폴더의 튜터 기록(`tutor/sessions/`)과 `<기록 폴더>/exports/tutor-export.jsonl`을 읽는다(사용자 글은 출력에 넣지 않음). 링크 주소(`links`, 1~3개)는 웹 화면의 Host 검사가 받는 꼴(127.0.0.1·localhost·사설 IPv4·Tailscale 100.64.0.0/10)만 받고, 틀리면 멈추지 않고 안내·status에 오류를 보인다. 커리큘럼 칸이 아니라 별도 파일인 것은 코드를 되돌려도 옛 판이 멈추지 않게 하려는 것이다.
 - 정기 실행은 사용자가 cron·launchd·작업 관리 도구에 직접 등록한다(자동으로 등록하지 않는다). 무인으로 AI 에이전트가 명령을 부르게 할 때는 `scripts/bash_gate.py`를 Claude Code PreToolUse 훅으로 `paper-pipeline/.claude/settings.json`에 등록하고(git 제외), 커리큘럼에 `gate: true`(정확히 true)를 두면 precheck가 그 파일을 검사한다: `disableAllHooks`·`allowManagedHooksOnly`가 켜져 있지 않고, matcher `Bash`의 `type: "command"` 훅이 이 설치의 `scripts/bash_gate.py`를 실행 가능한 Python으로 부르며, 훅 항목에 `"onFailure": "block"`이 있고(없거나 `"continue"`·다른 값이면 거절. 훅이 실패하면 명령이 막히게 한다, Claude Code v2.1.295 이상), `async`·`asyncRewake`·`if`·5초 미만 `timeout`이 없어야 한다(아니면 종료 2). 이미 쓰던 settings.json에 이 줄이 없으면 더할 때까지 precheck가 멈춘다.
   - **정적 검사의 한계**: 그 파일 하나만 본다. 사용자·local·관리자 설정과 실행 인자(`--settings` 등)가 정한 실제 값, 훅이 실제로 막는지는 알 수 없다. 처음 켤 때와 설정을 바꿀 때는 무인 세션에서 허용 목록 밖 명령이 실제로 막히는지 직접 확인한다.
 - Notion 사본(선택): 커리큘럼 `notion: {weekly_db, papers_db, path_root}`와 `<자료 폴더>/config/.env`의 `NOTION_TOKEN`이 모두 있으면 안내의 AI 결과 절(7절 제외)을 Notion 주간 학습 행에 올린다(`scripts/notion_sync.py`). 없으면 skipped.

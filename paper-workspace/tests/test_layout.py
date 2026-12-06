@@ -756,7 +756,7 @@ class PhoneBarTests(unittest.TestCase):
         self.assertNotRegex(js, r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|fetch\(|https?://")
         query = re.search(r'matchMedia\("([^"]+)"\)', js).group(1)
         self.assertIn(f"@media {query} {{", (STATIC / "css" / "app.css").read_text("utf-8"), "more.js와 app.css의 경계가 같다")
-        for page in ("index.html", "paper.html", "ideas.html"):
+        for page in ("index.html", "paper.html", "ideas.html", "reading.html", "settings.html"):
             self.assertIn('src="/static/js/more.js"', (STATIC / page).read_text("utf-8"))
 
 

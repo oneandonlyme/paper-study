@@ -840,3 +840,19 @@ body { overflow-wrap: break-word; }
   .page-list .list-main:not(.gen-open) > #topGrid, .gen-open #genState { display: none; }
   .phone-only { display: block; }
 }
+
+/* ── AI 모델 설정 화면(/settings): 한 열 카드, 선택 상자는 칸 폭 100%(휴대폰도 가로 넘침 없이) ── */
+.set-main { max-width: 860px; }
+.set-rows { display: grid; gap: 12px; margin: 12px 0; }
+.set-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px 12px; margin: 0; min-width: 0; }
+.set-head { display: flex; align-items: center; gap: 8px; padding: 0 4px; font-size: 15px; }
+.set-what, .set-cap { margin: 4px 0; overflow-wrap: anywhere; }
+.set-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 8px 12px; margin-top: 6px; }
+.set-field { display: grid; gap: 4px; min-width: 0; }
+.set-field select { width: 100%; }
+.set-costly, .set-warn { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--warn-fill); color: var(--warn); overflow-wrap: anywhere; }
+.set-warn p { margin: 0; }
+.set-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.set-as { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.set-as li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.set-as .badge { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }

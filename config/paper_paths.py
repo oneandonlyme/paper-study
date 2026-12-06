@@ -45,6 +45,7 @@ NOTES = SETTINGS["results_dir"]                          # 결과 노트(사람�
 RESULTS = NOTES / "runs"                                 # 실행마다 하나씩(해시 고정, 손으로 고치지 않는다)
 EXPORTS = SETTINGS["notes_dir"]                          # 사람이 읽고 쓰는 사본(Obsidian이면 Vault 안 폴더)
 WEB = SETTINGS["web_dir"]                                # 웹 화면의 상태(업로드·작업·조교·튜터 …)
+MODEL_PREFS = WEB / "settings" / "models.json"          # 설정 화면이 고른 AI 모델·강도(없으면 settings.yaml 값, paper_models)
 
 # 쓰는 폴더·설정·기록 자리가 링크·정션이면 다른 곳에 쓰게 되므로 멈춘다(papers·results·notes 안의 파일은 사용자가 둘 수 있어 보지 않는다)
 _link = paper_os.find_link(_given_path, RECORDS, WEB) or next((p for p in (PAPERS, NOTES, RESULTS, EXPORTS, REPO / ".venv", REPO / ".venv" / "Scripts", REPO / ".venv" / "bin")

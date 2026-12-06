@@ -481,6 +481,20 @@ class TutorExportTests(Base):
         self.assertIn("내가 고친 줄", f.read_text("utf-8"))
         self.assertEqual(len(self.log.read_text("utf-8").splitlines()), 3)
 
+    def test_export_log_has_what_weekly_status_reads(self):
+        """주간 학습 status(weekly_tutor._exported_at)가 읽는 칸: kind·citekey·run_id(=세션 id)·action·at. 실제 기록을 그쪽 함수로 읽어 본다."""
+        import weekly_tutor
+        self.export()
+        self.export()
+        rows = [json.loads(x) for x in self.log.read_text("utf-8").splitlines()]
+        self.assertEqual([(r["kind"], r["citekey"], r["run_id"], r["action"]) for r in rows],
+                         [("tutor-note", "toy2026a", NOTE["session"], "exported"), ("tutor-note", "toy2026a", NOTE["session"], "skipped")])
+        rec = self.tmp / "records"
+        (rec / "exports").mkdir(parents=True)
+        (rec / "exports" / "tutor-export.jsonl").write_bytes(self.log.read_bytes())
+        self.assertEqual(weekly_tutor._exported_at(rec, "toy2026a", NOTE["session"]), (max(r["at"] for r in rows), "ok"))
+        self.assertRegex(rows[-1]["at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")       # app/tutor.py now_iso와 같은 꼴(글자 비교)
+
     def test_refuses_bad_note_links_and_missing_folder(self):
         for bad in ({}, [], None, NOTE | {"session": "../x"}, NOTE | {"concepts": []}, NOTE | {"goal": "x"}, NOTE | {"created": "어제"}, NOTE | {"model": "a\nb: c"},
                     NOTE | {"concepts": [NOTE["concepts"][0] | {"first": 3, "last": 2}]}, NOTE | {"answers": [1]}, NOTE | {"concepts": [NOTE["concepts"][0] | {"evidence": "x"}]}):

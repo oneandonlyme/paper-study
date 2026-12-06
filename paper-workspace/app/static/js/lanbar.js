@@ -57,7 +57,7 @@ function shortBadge(text, full) {
   s.textContent = text;
   more.append(s);
   more.setAttribute("aria-label", `더보기 · ${full}`);
-  more.hidden = false;                                           // 목록 화면은 LAN 표시가 있을 때만 ⋯가 있다
+  more.hidden = false;
 }
 
 init();

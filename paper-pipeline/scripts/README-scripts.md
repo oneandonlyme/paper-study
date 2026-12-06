@@ -22,6 +22,7 @@
 | `merge_pass1.py`·`sync_notes.py` | (수집) `<기록 폴더>/<citekey>/pass1.json` → 등록부 Pass1 칸, 노트 frontmatter → 등록부 상태 |
 | `sources/lab_pages.py` | (수집 어댑터) `<기록 폴더>/_collect/*.json` → 표준 후보 행 + 기간 판정(`config/sources/*.yaml`의 period) |
 | `weekly_paper.py` | (주간 학습) precheck·prepare·guide·check·status·fetch. 규칙은 맨 위 docstring |
+| `weekly_tutor.py` | (주간 학습) 7일 튜터 계획 절과 status의 튜터 진행(`config/weekly-tutor.yaml`이 있을 때만, 읽기만) |
 | `notion_sync.py` | (주간 학습) 안내 → Notion 읽기 전용 사본 |
 | `bash_gate.py` | (무인 실행 게이트) Claude Code PreToolUse 훅. bypassPermissions 세션에서 허용 목록의 명령만 통과 |
 

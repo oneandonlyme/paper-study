@@ -68,7 +68,8 @@ const JOBS = () => ({ runner: true, hold: { reason: `남은 프로세스가 있�
     chunks: { chunks_done: 2, chunks_total: 7, calls: 3, in_flight: 1, cost_usd: 0.6123, cost_unknown: 1 } },
   { id: "mock-f", status: "failed", kind: "citekey", op: "explain", citekey: LONG_CK, target: LONG_CK, started: ago(900), ended: ago(700), created: ago(910), message: LONG_REASON },
   { id: "mock-p", status: "passed", kind: "citekey", op: "explain", citekey: "demo2026math", target: "demo2026math", started: ago(2000), ended: ago(1900),
-    created: ago(2010), note_run_id: "20261125-000000-demo2026math-explain", message: "통과(시도 2회)", export: { path: `/Users/someone/Documents/Vault/논문/${LONG_CK}-explain.md` } },
+    created: ago(2010), note_run_id: "20261125-000000-demo2026math-explain", message: "통과(시도 2회)", export: { path: `/Users/someone/Documents/Vault/논문/${LONG_CK}-explain.md` },
+    model_warnings: [`모델 설정 파일(models.json)을 쓰지 않고 기본값을 씀: JSON으로 읽을 수 없음 ${LONG_TOKEN}`, "explain.model: 목록 밖 값이라 기본값을 씀"] },
 ] });
 // 논문별 작업 카드(2026-11-30): 여러 논문 25건(이전 실행·최신 실패 + 앞선 통과·이어 하기·목록에 없는 citekey·악성 글자·run_id 없음)
 const MANY_JOBS = () => ({ runner: true, hold: null, jobs: [
@@ -211,6 +212,7 @@ const MORE = (need, opener = "#moreBtn") => `(async()=>{${wait} const btn=docume
       o.click(); await sleep(150); const m=document.querySelector("main, .split"); m.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true})); await sleep(150);
       if(!box.hidden || place()!==p0) return "바깥을 눌러도 닫히지 않음"; o.click(); await sleep(150); if(o===btn){ o.click(); await sleep(150); if(!box.hidden) return "⋯로 닫히지 않음"; o.click(); await sleep(150); }
       return box.hidden ? "다시 열리지 않음" : "ok";})()`;
+const SET_READY = `document.querySelector("#form .set-card") && !document.getElementById("loading") && !document.querySelector("#assistants li.empty")?.textContent.includes("불러오는 중")`;
 const GEN_OPEN = `const g=document.getElementById("genMore"); if(g && g.getBoundingClientRect().width && g.getAttribute("aria-expanded")==="false"){ g.click(); await sleep(200); }`;
 const BAR = ["#fontSize", "#exportBtn", "#runSelect"];
 const NEED = { explain: [...BAR, "#tocSelect", "#sentToggle"], translate: [...BAR, "#trMode", "#trRun", "#trGen"], assistant: [...BAR, "#asWho", "#asRq", "#asConv", "#asNew", "#asDel", "#asInfo"],
@@ -306,8 +308,10 @@ const STATES = [
       const h0=top(); sc.scrollTop=300; await sleep(400); const h1=top(), y1=sc.scrollTop;
       return h1<=h0 && y1>200 && document.getElementById("title").getBoundingClientRect().width>0 ? "ok" : JSON.stringify({h0,h1,y1});})()` },
   // 보류·비용 임계값은 ⋯를 열지 않아도 본문 맨 위에 보인다
-  { id: "tutor-hold", path: TP, ready: `document.querySelector("#tuDoc .tu-nav")`, barOnly: true, mocks: tutorMock(() => ({ ...tutor("explain"), runner: false, hold: { reason: `남은 프로세스 ${LONG_TOKEN}`, since: ago(30) } })),
-    setup: `(async()=>{const e=document.querySelector("#tuDoc .tu-phone-warn"); const r=e&&e.getBoundingClientRect(); return r && r.height>0 && r.top<innerHeight*0.5 && /보류/.test(e.textContent) ? "ok" : "보류 안내가 본문에 없음";})()` },
+  { id: "tutor-hold", path: TP, ready: `document.querySelector("#tuDoc .tu-nav")`, barOnly: true, mocks: tutorMock(() => ({ ...tutor("explain"), runner: false, hold: { reason: `남은 프로세스 ${LONG_TOKEN}`, since: ago(30) },
+      model_warnings: [`모델 설정 파일(models.json)을 쓰지 않고 기본값을 씀: JSON으로 읽을 수 없음 ${LONG_TOKEN}`] })),
+    setup: `(async()=>{const e=document.querySelector("#tuDoc .tu-phone-warn"); const r=e&&e.getBoundingClientRect(); if(![...document.querySelectorAll("#tuDoc .tu-phone-warn")].some((x)=>/모델 설정: /.test(x.textContent))) return "튜터의 모델 설정 경고가 본문에 없음";
+      return r && r.height>0 && r.top<innerHeight*0.5 && /보류/.test(e.textContent) ? "ok" : "보류 안내가 본문에 없음";})()` },
   // --live 1: 실제 호출 기록이 있는 튜터 시험 인스턴스(demo2026math)를 모의 응답 없이 연다(스크린샷용)
   ...(args.live ? ["map", "explain", "questions", "note"].map((v, k) => ({ id: `tutor-live-${v}`, path: "/paper/demo2026math?tab=tutor", ready: `document.querySelectorAll("#tuStages li").length === 4`,
     setup: click(`#tuStages li:nth-child(${k + 1}) button`) })) : []),
@@ -324,6 +328,23 @@ const STATES = [
     setup: `(async()=>{${wait} document.querySelector("#viewSwitch [data-view=pdf]").click(); await sleep(300); const r=await ${MORE([...BAR])}; if(r!=="ok") return r; return document.querySelector("#moreBox .note-toolbar") ? "PDF를 보는데 노트 막대가 들어 있음" : "ok";})()` },
   { id: "more-ideas", barOnly: true, path: "/ideas", ready: `document.querySelector("#saved .id-saved-a .btn")`, mocks: lanMock(), setup: MORE(["#fontSize"]) },
   { id: "more-list", barOnly: true, path: "/", ready: `document.getElementById("counts")?.textContent && document.querySelector(".lan-badge")`, mocks: lanMock(), setup: MORE([".lan-badge"]) },
+  // AI 모델 설정(2026-12-03): 처음 상태(모두 기본값 따름), 비싼 조합(fable·max) 경고·목록 밖 값 경고·긴 조교 이름, 깨진 파일(저장·되돌리기 막힘),
+  // LAN 막대, 목록·설정 화면의 ⋯ 안 링크
+  { id: "settings", path: "/settings", ready: SET_READY },
+  { id: "settings-costly", path: "/settings", ready: SET_READY, mocks: [[/^\/api\/settings\/models$/, async (u) => {
+      const d = await real(u), pick = { explain: ["fable", "max"], read: ["sonnet", "max"], tutor: ["haiku", "high"], read_check: ["gpt-6.2-astra", "xhigh"] };
+      for (const r of d.rows) if (pick[r.key]) [r.model, r.effort] = pick[r.key];
+      return { ...d, broken: null, warnings: [`models.json의 tutor.model: 목록 밖 값이라 기본값을 씀 ${LONG_TOKEN}`, `환경변수 CLAUDE_CODE_EFFORT_LEVEL ${LONG_URL}`],
+        assistants: [{ name: LONG_KO, engine: "claude", model: LONG_TOKEN, effort: null, available: false }, { name: "보안", engine: "codex", model: "gpt-6.1-sol", effort: "high", available: true }] }; }]],
+    setup: `(async()=>{${wait} await sleep(200); const on=[...document.querySelectorAll(".set-costly")].filter((e)=>!e.hidden).map((e)=>e.closest(".set-card").dataset.key).join(",");
+      return on==="explain,read" && !document.getElementById("warns").hidden ? "ok" : "경고 "+on;})()` },
+  { id: "settings-broken", path: "/settings", ready: SET_READY, mocks: [[/^\/api\/settings\/models$/, async (u) => ({ ...(await real(u)), broken: "JSON이 아님",
+      warnings: [`설정 파일을 쓰지 않고 모든 줄을 기본값으로 부릅니다: JSON이 아님. ${LONG_TOKEN}`] })]],
+    setup: `(async()=>{${wait} const s=document.getElementById("explain-model"); s.value="opus"; s.dispatchEvent(new Event("change",{bubbles:true})); await sleep(100);
+      return document.getElementById("save").disabled && document.getElementById("reset").disabled && !document.getElementById("warns").hidden ? "ok" : "깨진 파일인데 저장·되돌리기가 열림";})()` },
+  { id: "settings-lan", path: "/settings", ready: SET_READY, mocks: lanMock(true), setup: LAN },
+  { id: "more-settings-list", barOnly: true, path: "/", ready: `document.getElementById("counts")?.textContent`, setup: MORE(['a[href="/settings"]']) },
+  { id: "more-settings", barOnly: true, path: "/settings", ready: SET_READY, setup: MORE(['a[href="/ideas"]', 'a[href="/reading"]']) },
   { id: "long-title-lan", path: P, ready: `document.querySelector("#note h1") && document.querySelector(".lan-badge")`, narrowOnly: true,
     mocks: [[/^\/api\/papers\/toy2026paper$/, async (u) => ({ ...(await real(u)), title: `${LONG_EN} / ${LONG_KO}` })], ...lanMock(true)], setup: `(async()=>{${wait} ${TABS_OK} return "ok";})()` },
   { id: "long-title-pdf-lan", path: P, ready: `document.querySelector("#note h1") && document.querySelector("#viewer .page canvas") && document.querySelector(".lan-badge")`, narrowOnly: true,
@@ -341,7 +362,8 @@ const STATES = [
   { id: "login", path: "/static/login.html", ready: `document.getElementById("loginForm")` },
   // ── 수정 1회차 상태 ──
   // 1. 작업 줄: 대기·실행 중(단계·회차·취소 중)·실패(긴 사유)·통과(긴 Vault 경로)·보류, 번역 탭 진행 막대
-  { id: "jobs-running", path: "/", ready: `document.querySelectorAll("#jobs .job").length >= 5`, mocks: [[/^\/api\/jobs$/, async () => JOBS()]], setup: `(async()=>{${wait} ${GEN_OPEN} return "ok";})()` },
+  { id: "jobs-running", path: "/", ready: `document.querySelectorAll("#jobs .job").length >= 5`, mocks: [[/^\/api\/jobs$/, async () => JOBS()]],
+    setup: `(async()=>{${wait} ${GEN_OPEN} return /모델 설정: .*목록 밖/.test(document.querySelector("#jobs [data-mw]")?.textContent || "") ? "ok" : "작업의 모델 설정 경고가 없음";})()` },
   { id: "jobs-translate", path: `${P}?tab=translate`, ready: `document.querySelector("#trStatus:not([hidden]) .tr-bar span")`, mocks: [[/^\/api\/jobs$/, async () => JOBS()]] },
   // 논문별 작업 카드(2026-11-30): 실제 데이터로 펼친 모습, 25건(이전 실행을 모두 펼침), 카드 ↔ 행 이동, 옛 API(다시 켜기 전 서버)
   { id: "jobs-open", path: "/", ready: `document.querySelector("#jobs .job") && document.querySelector("#rows .p-title")`, setup: `(async()=>{${wait} ${GEN_OPEN} return "ok";})()` },

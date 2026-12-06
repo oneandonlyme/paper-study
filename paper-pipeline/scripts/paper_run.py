@@ -50,7 +50,11 @@
 
 모델 호출
   Claude  claude -p --safe-mode --tools "" --strict-mcp-config --no-session-persistence --disable-slash-commands
-          --output-format json --model <모델>. 새 세션, 도구 없음(원문·노트는 프롬프트에 넣는다), 프롬프트는 stdin.
+          --output-format json --model <모델> [--effort <강도>]. 새 세션, 도구 없음(원문·노트는 프롬프트에 넣는다), 프롬프트는 stdin.
+          모델·강도: 명시한 인자(--claude-model·--claude-effort·--codex-model·--codex-effort) > 웹 설정 화면 파일(<web_dir>/settings/
+          models.json, config/paper_models.py) > settings.yaml(resolve_models). Claude 강도는 고른 때만 넘긴다(없으면 지금과 같은 argv).
+          resume은 run state의 값. 파일이 깨졌거나 칸이 목록 밖이면 그 부분만 기본값 + 표준 오류 한 줄·state model_warnings·report.md.
+          모델은 인자·요청 JSON 모두 그 줄의 목록이나 settings.yaml의 그 엔진 기본값만 받는다(model_allowed, 아니면 부르기 전에 거절).
           독해(Pass2·재독해)와 의미 검토(spin-check·spin-recheck)·Pass1은 호출마다 다른 세션이다.
   Codex   codex exec --ignore-user-config -m <모델> -c model_reasoning_effort="<강도>" -s read-only -C <작업 폴더>
           --skip-git-repo-check --ephemeral --output-schema <스키마> -o <출력> "<[1단계]|[2단계]만>" < verifier.md
@@ -241,8 +245,10 @@ import yaml
 import check_quotes as cq
 import extract_pdf
 import lint_notes
+import paper_models
 import paper_os
-from common import CACHE, LIBRARY, NOTES, PAPERS, REGISTRY, REPO, RESULTS, ROOT, SETTINGS, config_file, paper_pdf, read_note
+import paper_settings
+from common import CACHE, LIBRARY, MODEL_PREFS, NOTES, PAPERS, REGISTRY, REPO, RESULTS, ROOT, SETTINGS, config_file, paper_pdf, read_note
 from pass1_pages import select as pass1_select
 
 RUNS = CACHE / "runs"
@@ -429,10 +435,11 @@ def run_cmd(argv, cwd, stdin_text, log_path, timeout):
     return p.returncode, p.stdout, p.stderr
 
 
-def call_claude(prompt, workdir, log_path, model, timeout):
-    """새 Claude 세션 1회(도구 없음). → {"text", "session_id", "models", "cost_usd", "duration_ms", "usage", "argv"}"""
+def call_claude(prompt, workdir, log_path, model, timeout, effort=None):
+    """새 Claude 세션 1회(도구 없음). → {"text", "session_id", "models", "cost_usd", "duration_ms", "usage", "argv"}
+    effort(설정 화면·--claude-effort): 있을 때만 --effort를 붙인다(없으면 지금과 같은 argv)."""
     argv = [SETTINGS["claude_command"], "-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--no-session-persistence",
-            "--disable-slash-commands", "--output-format", "json", "--model", model]
+            "--disable-slash-commands", "--output-format", "json", "--model", model] + (["--effort", effort] if effort else [])
     rc, out, err = run_cmd(argv, workdir, prompt, log_path, timeout)
     try:
         data = json.loads(out)
@@ -518,8 +525,9 @@ def call_error(detail, cli, model):
     if LOGIN_RE.search(detail):
         return StageError("not_logged_in", f"{cli}에 로그인돼 있지 않은 것으로 보인다. 터미널에서 {cli}를 실행해 로그인한다 — {detail}")
     if NO_MODEL_RE.search(detail):
-        return StageError("model_unavailable", f"이 계정으로 모델 '{model}'을(를) 쓸 수 없는 것으로 보인다. settings.yaml의 {cli}_model"
-                          f"(조교는 assistants.yaml의 model)을 쓸 수 있는 이름으로 바꾼다 — {detail}")
+        return StageError("model_unavailable", f"이 계정으로 모델 '{model}'을(를) 쓸 수 없는 것으로 보인다. 웹 설정 화면(/settings)에서 그 줄을"
+                          f" 다른 모델이나 '기본값 따름'으로 바꾸거나, settings.yaml의 {cli}_model(조교는 assistants.yaml의 model)을"
+                          f" 쓸 수 있는 이름으로 바꾼다 — {detail}")
     return StageError("model_call_failed", detail)
 
 
@@ -641,9 +649,10 @@ def create_run(command, citekey, inputs, opts, runs_root=None, out_root=None, su
     trust_dirs(run_dir, out_dir)
     for d in ("steps", "src", "prompts", "raw", "notes", "verify", "work", "logs"):
         (run_dir / d).mkdir()
-    models = {"claude": {"requested": opts["claude_model"], "seen": []}}
+    src = opts.get("model_source") or {}
+    models = {"claude": {"requested": opts["claude_model"], "effort": opts.get("claude_effort"), "source": src.get("claude"), "seen": []}}
     if "codex_model" in opts:                                # explain은 Codex를 부르지 않는다
-        models["codex"] = {"model": opts["codex_model"], "reasoning_effort": opts["codex_effort"]}
+        models["codex"] = {"model": opts["codex_model"], "reasoning_effort": opts["codex_effort"], "source": src.get("codex")}
     state = {"run_id": run_id, "command": command, "created": now(), "updated": now(), "status": "created",
              "current": None, "citekey": citekey, "input": inputs, "out_dir": str(out_dir),
              "models": models,
@@ -651,7 +660,7 @@ def create_run(command, citekey, inputs, opts, runs_root=None, out_root=None, su
              "input_files": [{"label": "PDF", "path": inputs["pdf"], "sha256": inputs["pdf_sha256"]}] +
                             ([{"label": "원래 노트", "path": inputs["note"], "sha256": inputs["note_sha256"]}]
                              if inputs.get("note") else []),
-             "artifacts": {}, "result": None, "failure": None}
+             "artifacts": {}, "result": None, "failure": None} | ({"model_warnings": opts["model_warnings"]} if opts.get("model_warnings") else {})
     paper_os.write_text(run_dir / "state.json", json.dumps(state, ensure_ascii=False, indent=2))
     return Run(run_dir, out_dir)
 
@@ -956,7 +965,7 @@ def claude_call(run, name, prompt, parse):
         work = next_free(run.p("work"), name, "")
         work.mkdir(parents=True)
         log = next_free(run.p("logs"), name, ".log")
-        meta = call_claude(prompt, work, log, run.state["models"]["claude"]["requested"], run.state["timeout"])
+        meta = call_claude(prompt, work, log, run.state["models"]["claude"]["requested"], run.state["timeout"], **claude_effort(run))
         raw = next_free(run.p("raw"), name, ".txt")
         paper_os.write_text(raw, meta.pop("text"))
         seen = run.state["models"]["claude"]["seen"]
@@ -1498,9 +1507,11 @@ def render_report(run, res, rounds_info):
          f"| verify | quotes {res['verify']['quotes']}, cross_model {res['verify']['cross_model']}, spin "
          f"{res['verify']['spin']}, reason {res['verify']['reason']} |",
          f"| 최종 노트 | {cell(rel(res['note']))} |",
-         f"| Claude | 요청 {s['models']['claude']['requested']}, 사용 {', '.join(s['models']['claude']['seen'])} |",
+         f"| Claude | 요청 {s['models']['claude']['requested']}, 강도 {s['models']['claude'].get('effort') or '기본'}, "
+         f"사용 {', '.join(s['models']['claude']['seen'])}{source_text(s['models']['claude'])} |",
          f"| Codex | {s['models']['codex']['model']}, reasoning {s['models']['codex']['reasoning_effort']}, "
-         f"sandbox {ind.get('codex_header', {}).get('sandbox', '미확인')} |",
+         f"sandbox {ind.get('codex_header', {}).get('sandbox', '미확인')}{source_text(s['models']['codex'])} |",
+         *([f"| 모델 설정 경고 | {cell('; '.join(s['model_warnings']))} |"] if s.get("model_warnings") else []),
          f"| 모델 사용량 | Claude 호출 {res['usage']['claude_calls']}회(표시 비용 ${res['usage']['claude_cost_usd']}), " +
          ", ".join(f"{m} 입력 {u['in']}·출력 {u['out']}" for m, u in res["usage"]["claude_model_usage"].items()) +
          f"; Codex 호출 {res['usage']['codex_calls']}회, tokens used {res['usage']['codex_tokens']} |",
@@ -1650,7 +1661,7 @@ def do_explain(run, pages_txt):
         work.mkdir(parents=True)
         log = next_free(run.p("logs"), "explain", ".log")
         try:
-            meta = call_claude(prompt, work, log, model, timeout)
+            meta = call_claude(prompt, work, log, model, timeout, **claude_effort(run))
         except (StageError, KeyboardInterrupt) as e:          # 호출 실패·취소: 경과 시간과 "비용 미확인"을 남기고 그대로 올린다
             attempt_log.append({"at": now(), "attempt": attempt, "pass": None, "errors": None, "error_kinds": {},
                                 "model_seconds": None, "wall_seconds": round(time.monotonic() - t0, 1),
@@ -1772,7 +1783,7 @@ def execute_explain(run):
         path = explain_status_report(run)
         print_json({"run_id": run.state["run_id"], "status": run.state["status"], "failure": run.state["failure"],
                     "status_report": str(path), "state": str(run.p("state.json")),
-                    "attempts_log": run.state.get("explain_attempts") or []})
+                    "attempts_log": run.state.get("explain_attempts") or []} | model_note(run))
         return 2
     export = None
     if run.state.get("export_vault", True):
@@ -1783,7 +1794,7 @@ def execute_explain(run):
                 "model": res["model"], "note": res["note"], "check_stats": res["check_stats"],
                 "model_seconds": res["model_seconds"], "usage": res["usage"], "attempts_log": res.get("attempts_log"),
                 "cost_usd": res.get("cost_usd"), "wall_seconds": res.get("wall_seconds"), "export": export,
-                "state": str(run.p("state.json"))})
+                "state": str(run.p("state.json"))} | model_note(run))
     return 0
 
 
@@ -1828,7 +1839,7 @@ def start_explain(target, args, runs_root=None, out_root=None):
             raise SystemExit(f"citekey {target}의 PDF 없음: {pdf} (해설은 원문 PDF가 있어야 한다)")
     inputs = {"given": target, "pdf": str(pdf), "pdf_rel": rel(pdf), "pdf_sha256": sha(pdf),
               "registry": registry_entry(ck)}
-    run = create_run("explain", ck, inputs, {"claude_model": args.claude_model, "timeout": args.timeout},
+    run = create_run("explain", ck, inputs, {"claude_model": args.claude_model, "timeout": args.timeout} | model_opts(args),
                      runs_root, out_root, suffix=EXPLAIN_SUFFIX)
     run.state["export_vault"] = not getattr(args, "no_export", False)
     run.save()
@@ -2155,12 +2166,13 @@ def run_cmd_bounded(argv, cwd, stdin_text, log_path, timeout, max_out, max_err):
     return p.returncode, bytes(bufs["out"]).decode("utf-8", "replace"), bytes(bufs["err"]).decode("utf-8", "replace")
 
 
-def call_claude_bounded(prompt, workdir, log_path, model, timeout, caps=(1_048_576, 65_536), max_budget_usd=None):
+def call_claude_bounded(prompt, workdir, log_path, model, timeout, caps=(1_048_576, 65_536), max_budget_usd=None, effort=None):
     """call_claude와 같은 인자·명령·결과(새 Claude 세션 1회, 도구 없음)이되 출력 수신·로그 크기에 상한을 둔다(번역 전용).
     결과 JSON을 읽지 못하면(정수 자릿수 제한 같은 ValueError 포함) model_call_failed. read·verify·explain은 그대로 call_claude.
-    max_budget_usd(튜터): CLI --max-budget-usd. 넘으면 budget_exceeded이고 CLI가 알린 비용을 오류의 meta에 붙인다."""
+    max_budget_usd(튜터): CLI --max-budget-usd. 넘으면 budget_exceeded이고 CLI가 알린 비용을 오류의 meta에 붙인다.
+    effort: 있을 때만 --effort(call_claude와 같음)."""
     argv = [SETTINGS["claude_command"], "-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--no-session-persistence",
-            "--disable-slash-commands", "--output-format", "json", "--model", model]
+            "--disable-slash-commands", "--output-format", "json", "--model", model] + (["--effort", effort] if effort else [])
     if max_budget_usd is not None:
         argv += ["--max-budget-usd", str(max_budget_usd)]
     rc, out, err = run_cmd_bounded(argv, workdir, prompt, log_path, timeout, *caps)
@@ -2280,7 +2292,7 @@ def _translate_call(run, name, chunk_k, attempt, prompt):
     entry = _new_attempt(run, chunk_k, attempt)
     try:
         meta = call_claude_bounded(prompt, work, log, model, timeout,
-                                   caps=(lim["max_cli_stdout_bytes"], lim["max_cli_stderr_bytes"]))
+                                   caps=(lim["max_cli_stdout_bytes"], lim["max_cli_stderr_bytes"]), **claude_effort(run))
         text = meta.pop("text")
         nbytes = len(text.encode("utf-8"))
         entry.update(model_seconds=round((meta.get("duration_ms") or 0) / 1000, 1), cost_usd=meta.get("cost_usd"),
@@ -2639,7 +2651,7 @@ def execute_translate(run):
         print_json({"run_id": run.state["run_id"], "status": run.state["status"], "failure": run.state["failure"],
                     "status_report": str(path), "state": str(run.p("state.json")),
                     "plan": run.state.get("translate_plan"), "limits": run.state.get("translate_limits"),
-                    "attempts_log": run.state.get("translate_attempts") or []})
+                    "attempts_log": run.state.get("translate_attempts") or []} | model_note(run))
         return 2
     print_json({"run_id": run.state["run_id"], "status": "passed", "check": res["check"], "model": res["model"],
                 "note": res["note"], "json": res["json"], "chunks": res["chunks"], "called_chunks": res["called_chunks"],
@@ -2647,7 +2659,7 @@ def execute_translate(run):
                 "cost_unknown": res["cost_unknown"], "model_seconds": res["model_seconds"],
                 "wall_seconds": res["wall_seconds"], "check_stats": res["check_stats"], "warnings": res["warnings"],
                 "glossary_step": res["glossary_step"], "chunks_log": res["chunks_log"],
-                "limits": run.state.get("translate_limits"), "state": str(run.p("state.json"))})
+                "limits": run.state.get("translate_limits"), "state": str(run.p("state.json"))} | model_note(run))
     return 0
 
 
@@ -2905,6 +2917,35 @@ def call_codex_bounded(prompt, workdir, out_path, log_path, model, effort, timeo
             "models": [header["model"]] if header.get("model") else [], "argv": argv}
 
 
+def model_allowed(feature, model):
+    """그 줄의 설정 화면 목록(paper_models.FEATURES)이거나 settings.yaml에 적힌 그 엔진의 기본값(claude_model·codex_model)만.
+    기본값을 받는 것은 settings.yaml에 전체 모델 이름이 있어도 '기본값 따름'과 파일 없는 상태가 지금처럼 돌게 하려는 것이다."""
+    spec = paper_models.FEATURES[feature]
+    return model in spec["models"] or model == DEFAULTS["claude_model" if spec["engine"] == "claude" else "codex_model"]
+
+
+def request_model(req, feature, default=None):
+    """아이디어·읽은 논문·튜터 요청 JSON의 모델. 꼴(ASK_MODEL_RE)과 그 줄의 허용 목록(model_allowed) 밖이면 모델을 부르지 않고 거절."""
+    model = req.get("model", default)
+    if not isinstance(model, str) or not ASK_MODEL_RE.fullmatch(model):
+        raise AskError("input", "model 형식이 아니다")
+    if not model_allowed(feature, model):
+        raise AskError("input", f"model은 {'·'.join(paper_models.FEATURES[feature]['models'])} 또는 settings.yaml 기본값만 받는다")
+    return model
+
+
+def request_effort(req, feature):
+    """아이디어·읽은 논문·튜터 요청 JSON의 Claude 강도(선택). 그 기능의 설정 화면 목록(paper_models.FEATURES) 밖이면 모델을 부르지 않고 거절.
+    없으면 빈 dict(지금과 같은 요청·argv)."""
+    effort = req.get("effort")
+    if effort is None:
+        return {}
+    allowed = paper_models.FEATURES[feature]["efforts"]
+    if effort not in allowed:
+        raise AskError("input", f"effort는 {'·'.join(allowed)}만 받는다")
+    return {"effort": allowed[allowed.index(effort)]}
+
+
 def _ask_engine(req, prompt, nonce, work, logdir, timeout, max_budget_usd=None):
     """조교 설정의 엔진으로 1회 부른다. → (답 글, 메타). 실패는 AskError(model_called=True). max_budget_usd는 Claude 1회 비용 상한(튜터)."""
     lim, a = ASK_LIMITS, req["assistant"]
@@ -2913,6 +2954,7 @@ def _ask_engine(req, prompt, nonce, work, logdir, timeout, max_budget_usd=None):
     try:
         if a["engine"] == "claude":
             budget = {} if max_budget_usd is None else {"max_budget_usd": max_budget_usd}
+            budget |= {"effort": a["effort"]} if a.get("effort") else {}       # 아이디어·튜터 설정 화면의 강도(조교는 늘 None)
             meta = call_claude_bounded(prompt, work, log, a["model"], timeout, caps=caps, **budget)
             if (meta.get("safety_stops") or 0) > 0:
                 raise AskError("model_safety_stop", f"claude 결과 safety_stops={meta['safety_stops']}(안전 분류기로 중단, 다시 "
@@ -3119,10 +3161,8 @@ def ideas_request(raw):
     count = req.get("count", 3)
     if not isinstance(count, int) or isinstance(count, bool) or not IDEAS_COUNTS[0] <= count <= IDEAS_COUNTS[1]:
         raise AskError("input", f"count는 {IDEAS_COUNTS[0]}~{IDEAS_COUNTS[1]}")
-    model = req.get("model", DEFAULTS["claude_model"])
-    if not isinstance(model, str) or not ASK_MODEL_RE.fullmatch(model):
-        raise AskError("input", "model 형식이 아니다")
-    return {"papers": out, "related": related, "count": count, "model": model, "use_rq": req.get("use_rq") is True}
+    model = request_model(req, "ideas", DEFAULTS["claude_model"])
+    return {"papers": out, "related": related, "count": count, "model": model, "use_rq": req.get("use_rq") is True} | request_effort(req, "ideas")
 
 
 def ideas_cut_pages(text, share):
@@ -3271,7 +3311,7 @@ def run_ideas(args, stdin=None, runs_root=None):
             work = tmp / "work"                                # 모델 작업 폴더: 비어 있다(원문·로그는 여기 두지 않음)
             work.mkdir()
             called = True
-            text, meta = _ask_engine({"assistant": {"engine": "claude", "model": req["model"]}}, prompt, nonce, work, logs,
+            text, meta = _ask_engine({"assistant": {"engine": "claude", "model": req["model"], "effort": req.get("effort")}}, prompt, nonce, work, logs,
                                      args.timeout)
         text = strip_fence(text or "").strip()
         mu = meta.get("model_usage") if isinstance(meta.get("model_usage"), dict) else {}
@@ -3391,10 +3431,8 @@ def reading_request(raw):
     total = sum(len(x["text"]) for x in texts)
     if total > lim["max_texts_chars_total"]:
         raise AskError("limit_exceeded", f"내 글이 모두 {total}자로 상한 {lim['max_texts_chars_total']}자를 넘는다(자르지 않음, 일부를 빼세요)")
-    model = req.get("model", DEFAULTS["claude_model"])
-    if not isinstance(model, str) or not ASK_MODEL_RE.fullmatch(model):
-        raise AskError("input", "model 형식이 아니다")
-    done = {"op": op, "papers": out, "texts": texts, "gaps": [], "count": None, "model": model, "use_rq": req.get("use_rq") is True}
+    model = request_model(req, "ideas", DEFAULTS["claude_model"])
+    done = {"op": op, "papers": out, "texts": texts, "gaps": [], "count": None, "model": model, "use_rq": req.get("use_rq") is True} | request_effort(req, "ideas")
     if op == "gaps":
         return done
     gaps = req.get("gaps")
@@ -3544,7 +3582,7 @@ def run_reading(args, stdin=None):
             work = Path(tmp) / "work"                          # 모델 작업 폴더: 비어 있다
             work.mkdir()
             called = True
-            text, meta = _ask_engine({"assistant": {"engine": "claude", "model": req["model"]}}, prompt, nonce, work, logs, args.timeout)
+            text, meta = _ask_engine({"assistant": {"engine": "claude", "model": req["model"], "effort": req.get("effort")}}, prompt, nonce, work, logs, args.timeout)
         text = strip_fence(text or "").strip()
         mu = meta.get("model_usage") if isinstance(meta.get("model_usage"), dict) else {}
         outs = {k: v.get("out") for k, v in mu.items() if isinstance(v, dict) and isinstance(v.get("out"), int)}
@@ -3631,10 +3669,8 @@ def tutor_request(raw):
     op = req.get("op") if isinstance(req, dict) else None
     if not isinstance(op, str) or op not in TUTOR_OPS:
         raise AskError("input", f"op는 {'·'.join(TUTOR_OPS)}만 받는다")
-    model = req.get("model")
-    if not isinstance(model, str) or not ASK_MODEL_RE.fullmatch(model):
-        raise AskError("input", "model 형식이 아니다")
-    out = {"op": op, "model": model}
+    model = request_model(req, "tutor_verify" if op == "verify" else "tutor")
+    out = {"op": op, "model": model} | (request_effort(req, "tutor") if op != "verify" else {})
     if op in ("explain", "grade"):
         out.update(concept=_tutor_concept(req.get("concept")), text=_ask_str(req.get("text"), "text", lim["max_text_chars"]))
     if op == "questions":
@@ -3902,7 +3938,7 @@ def start_translate(target, args):
         raise SystemExit(f"citekey 형식이 아니다: {ck!r}")
     inputs = {"given": target, "pdf": str(pdf), "pdf_rel": rel(pdf), "pdf_sha256": sha(pdf),
               "registry": registry_entry(ck)}
-    run = create_run("translate", ck, inputs, {"claude_model": args.claude_model, "timeout": args.timeout},
+    run = create_run("translate", ck, inputs, {"claude_model": args.claude_model, "timeout": args.timeout} | model_opts(args),
                      runs_root, out_root, suffix=TRANSLATE_SUFFIX)
     run.state["translate_opts"] = {"chunk_chars": args.chunk_chars, "chunk_pages": args.chunk_pages}
     run.state["translate_limits"] = limits
@@ -3934,11 +3970,11 @@ def execute(run):
             run.save()
         path = status_report(run)
         print_json({"run_id": run.state["run_id"], "status": run.state["status"], "failure": run.state["failure"],
-                    "status_report": str(path), "state": str(run.p("state.json"))})
+                    "status_report": str(path), "state": str(run.p("state.json"))} | model_note(run))
         return 2
     print_json({"run_id": run.state["run_id"], "status": res["pipeline"], "rounds": res["rounds"],
                 "reasons": res["reasons"], "note": res["note"], "report": res["report"],
-                "state": str(run.p("state.json"))})
+                "state": str(run.p("state.json"))} | model_note(run))
     return 0 if res["pipeline"] == "verified" else 1
 
 
@@ -3954,7 +3990,82 @@ def print_json(obj):
 
 def opts_of(args):
     return {"claude_model": args.claude_model, "codex_model": args.codex_model, "codex_effort": args.codex_effort,
-            "timeout": args.timeout}
+            "timeout": args.timeout} | model_opts(args)
+
+
+def model_opts(args):
+    """main이 정한 Claude 강도·값의 출처·경고(resolve_models). 직접 부른 쪽(시험의 가짜 args)에 없으면 넣지 않는다."""
+    out = {}
+    if isinstance(getattr(args, "claude_effort", None), str):
+        out["claude_effort"] = args.claude_effort
+    if isinstance(getattr(args, "model_source", None), dict):
+        out["model_source"] = args.model_source
+    if isinstance(getattr(args, "model_warnings", None), list) and args.model_warnings:
+        out["model_warnings"] = args.model_warnings
+    return out
+
+
+# 명령 → (Claude 줄, Codex 줄)의 설정 화면 기능 이름(paper_models.FEATURES)
+MODEL_FEATURES = {"read": ("read", "read_check"), "verify": ("read", "read_check"), "explain": ("explain", None),
+                  "translate": ("translate", None)}
+
+
+def resolve_models(args):
+    """모델·강도 우선순위: 명시한 CLI 인자 > 설정 화면 파일(MODEL_PREFS) > settings.yaml(Claude 강도는 넘기지 않음).
+    args의 claude_model·claude_effort(·codex_model·codex_effort)를 채우고 줄마다 출처(cli|page|default)와 경고를 남긴다.
+    파일이 깨졌거나 한 칸이 목록 밖이면 그 부분만 기본값이고 경고를 표준 오류에 한 줄씩 쓴다(state·report.md에도 남는다)."""
+    claude_f, codex_f = MODEL_FEATURES[args.cmd]
+    for feature, key in ((claude_f, "claude_model"), (codex_f, "codex_model")):
+        v = getattr(args, key, None) if feature else None
+        if v is not None and not model_allowed(feature, v):   # 모델을 부르기 전에 거절(입력 오류, 비용 0). resume은 이 검사를 거치지 않는다
+            raise SystemExit(f"paper_run: --{key.replace('_', '-')} {v}은(는) 이 기능에서 고를 수 없다"
+                             f"({'·'.join(paper_models.FEATURES[feature]['models'])} 또는 settings.yaml의 {key} {DEFAULTS[key]}). "
+                             f"목록 밖 모델은 settings.yaml의 {key}로 쓴다")
+    prefs, warns = paper_models.read(MODEL_PREFS)
+    warns = paper_models.about(warns, *filter(None, (claude_f, codex_f)))
+    given = "page" if getattr(args, "model_source_arg", None) == "page" else "cli"   # 웹 작업이 화면 값을 인자로 넘겼으면 page
+    source = {}
+
+    def one(feature, model_key, effort_key, model, effort):
+        m, e, src = paper_models.pick(prefs, feature, model, effort)
+        for key, field in ((model_key, "model"), (effort_key, "effort")):
+            if getattr(args, key) is not None:
+                src[field] = given
+        setattr(args, model_key, getattr(args, model_key) or m)
+        setattr(args, effort_key, getattr(args, effort_key) or e)
+        return src
+
+    source["claude"] = one(claude_f, "claude_model", "claude_effort", DEFAULTS["claude_model"], None)
+    if codex_f:
+        source["codex"] = one(codex_f, "codex_model", "codex_effort", DEFAULTS["codex_model"], DEFAULTS["codex_effort"])
+    for w in warns:
+        print(f"paper_run: {w}", file=sys.stderr)
+    args.model_source, args.model_warnings = source, warns
+
+
+def source_text(m):
+    """report.md 모델 줄 끝: 값의 출처(cli = 명시한 인자, page = 설정 화면, default = settings.yaml)."""
+    src = m.get("source")
+    return f", 출처 모델 {src.get('model')}·강도 {src.get('effort')}" if isinstance(src, dict) else ""
+
+
+def claude_effort(run):
+    """run state의 Claude 강도 → call_claude 키워드. 고르지 않았으면 빈 dict(지금과 같은 호출·argv). 이어 하기도 이 값이다."""
+    e = run.state["models"]["claude"].get("effort")
+    return {"effort": e} if e else {}
+
+
+def model_note(run):
+    """표준 출력 JSON에 붙일 모델 설정 경고(없으면 빈 dict = 지금과 같은 출력)."""
+    w = run.state.get("model_warnings")
+    return {"model_warnings": w} if w else {}
+
+
+def model_name(text):
+    """--claude-model·--codex-model 꼴 검사(settings.yaml과 같은 MODEL_RE). '-'로 시작하는 글 등은 모델을 부르기 전에 거절한다."""
+    if not paper_settings.MODEL_RE.fullmatch(text):
+        raise argparse.ArgumentTypeError(f"모델 이름 형식이 아니다: {text[:64]!r}")
+    return text
 
 
 def input_path(s):
@@ -4014,6 +4125,14 @@ def show_status(run_id=None, runs_root=None):
     return {"runs": rows}
 
 
+def add_claude_args(sp, feature):
+    sp.add_argument("--claude-model", type=model_name,
+                    help="이 기능 줄의 설정 화면 목록이나 settings.yaml의 claude_model만. 생략하면 설정 화면의 이 기능 줄, 그다음 settings.yaml")
+    sp.add_argument("--claude-effort", choices=paper_models.FEATURES[feature]["efforts"],
+                    help="Claude 추론 강도. 생략하면 설정 화면의 이 기능 줄, 거기도 없으면 넘기지 않는다(CLI 기본)")
+    sp.add_argument("--model-source", dest="model_source_arg", choices=("page",), help=argparse.SUPPRESS)   # 웹 작업: 위 값이 설정 화면에서 왔음(기록의 출처만)
+
+
 def main(argv=None):
     paper_os.utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -4021,21 +4140,21 @@ def main(argv=None):
     for name in ("read", "verify"):
         sp = sub.add_parser(name)
         sp.add_argument("target", help="read: PDF 경로 또는 citekey / verify: 문헌노트 경로")
-        sp.add_argument("--claude-model", default=DEFAULTS["claude_model"])
-        sp.add_argument("--codex-model", default=DEFAULTS["codex_model"])
-        sp.add_argument("--codex-effort", default=DEFAULTS["codex_effort"])
+        add_claude_args(sp, "read")
+        sp.add_argument("--codex-model", type=model_name, help="생략하면 설정 화면의 독해·재검증 검증 줄, 그다음 settings.yaml")
+        sp.add_argument("--codex-effort", choices=paper_models.FEATURES["read_check"]["efforts"])
         sp.add_argument("--timeout", type=int, default=DEFAULTS["timeout"], help="모델 호출 1회 제한 시간(초)")
         if name == "read":
             sp.add_argument("--citekey", help="PDF 파일 이름과 다른 citekey를 쓸 때")
     sp = sub.add_parser("explain")
     sp.add_argument("target", help="PDF 경로 또는 citekey")
-    sp.add_argument("--claude-model", default=DEFAULTS["claude_model"])
+    add_claude_args(sp, "explain")
     sp.add_argument("--timeout", type=int, default=DEFAULTS["timeout"], help="모델 호출 1회 제한 시간(초)")
     sp.add_argument("--citekey", help="PDF 파일 이름과 다른 citekey를 쓸 때")
     sp.add_argument("--no-export", action="store_true", help="통과해도 노트 폴더로 내보내지 않는다")
     sp = sub.add_parser("translate")
     sp.add_argument("target", help="PDF 경로 또는 citekey")
-    sp.add_argument("--claude-model", default=DEFAULTS["claude_model"])
+    add_claude_args(sp, "translate")
     sp.add_argument("--timeout", type=int, default=DEFAULTS["timeout"], help="모델 호출 1회 제한 시간(초)")
     sp.add_argument("--citekey", help="PDF 파일 이름과 다른 citekey를 쓸 때")
     sp.add_argument("--chunk-chars", type=int, default=TRANSLATE_DEFAULTS["chunk_chars"],
@@ -4088,6 +4207,8 @@ def main(argv=None):
     sub.add_parser("status").add_argument("run_id", nargs="?")
     sub.add_parser("doctor").add_argument("--json", action="store_true", help="JSON으로 출력")   # 환경 점검(모델 호출 없음, scripts/doctor.py)
     args = ap.parse_args(argv)
+    if args.cmd in MODEL_FEATURES:                            # 새 run만. resume은 run state 값을 그대로 쓴다
+        resolve_models(args)
     if args.cmd == "doctor":
         import doctor
         return doctor.main(["--json"] if args.json else [])

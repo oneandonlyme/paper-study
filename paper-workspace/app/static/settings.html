@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>AI 모델 설정 · 논문 작업공간</title>
+<link rel="stylesheet" href="/static/css/app.css">
+<script type="module" src="/static/js/settings.js"></script>
+<script type="module" src="/static/js/lanbar.js"></script>
+<script type="module" src="/static/js/more.js"></script>
+</head>
+<body class="page-list page-settings">
+<header class="topbar">
+  <a class="brand" href="/">논문 작업공간</a>
+  <span class="id-crumb">AI 모델 설정</span>
+  <span class="local-badge">127.0.0.1 전용 · 이 화면은 모델을 부르지 않음 · 저장은 web/settings/models.json 하나</span>
+  <span class="spacer"></span>
+  <a class="topbar-link" href="/reading" data-more>읽은 논문 비교</a>
+  <a class="topbar-link" href="/ideas" data-more>연구 아이디어</a>
+  <button class="more-btn" type="button" id="moreBtn" aria-expanded="false" aria-controls="moreBox" aria-label="더보기" data-more-open>⋯</button>
+  <div class="more-box" id="moreBox" role="group" aria-label="더보기" tabindex="-1" hidden></div>
+</header>
+
+<main class="list-main set-main">
+  <section class="panel" aria-labelledby="setTitle">
+    <h2 id="setTitle">기능별 AI 모델·추론 강도</h2>
+    <p class="small muted">줄마다 엔진(Claude·Codex)은 정해져 있고 그 안의 모델과 강도만 고릅니다(작성과 검증이 같은 AI가 되지 않게). "기본값 따름"이면 지금처럼 <code>settings.yaml</code>과 코드의 값을 씁니다. 값은 터미널에서 직접 준 인자(<code>--claude-model</code> 등) &gt; 이 화면 &gt; <code>settings.yaml</code> 순서로 정해집니다. 비용 상한은 바뀌지 않습니다.</p>
+    <div class="set-warn" id="warns" role="status" hidden></div>
+    <form id="form" class="set-rows" novalidate>
+      <p class="empty" id="loading">불러오는 중…</p>
+    </form>
+    <div class="set-actions">
+      <button class="btn primary" type="submit" form="form" id="save" disabled>저장</button>
+      <button class="btn" type="button" id="reset" disabled>모두 기본값 따름</button>
+      <span class="small muted" id="msg" role="status" aria-live="polite"></span>
+    </div>
+  </section>
+  <section class="panel" aria-labelledby="asTitle">
+    <h2 id="asTitle">조교(읽기 전용)</h2>
+    <p class="small muted">조교는 <code>assistants.yaml</code>의 값을 그대로 씁니다. 이 화면에서는 바꾸지 않습니다.</p>
+    <ul class="set-as" id="assistants"><li class="empty">불러오는 중…</li></ul>
+  </section>
+</main>
+</body>
+</html>
