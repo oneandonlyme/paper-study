@@ -72,4 +72,8 @@ export function runBadge(latest) {
   return `<span class="badge ${cls}">${esc(RUN_LABEL[latest.status] || latest.status)}</span>`;
 }
 
+export const engineName = (e) => (e === "codex" ? "Codex" : "Claude");
+// Codex는 금액을 알려 주지 않는다: 달러 임계값에 잡히지 않고 호출 수 상한만 걸린다(설정 화면 카드와 같은 말)
+export const NO_COST = "비용 미확인 · 호출 수 상한만";
+
 export const STAGE_LABEL = { extract: "전처리", explain: "해설 생성·점검", finalize: "저장" };

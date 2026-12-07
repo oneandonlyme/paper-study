@@ -40,16 +40,20 @@ class FileRules(unittest.TestCase):
         self.f = self.root / "settings" / "models.json"
 
     def test_lists_follow_the_decision(self):
-        big, small = pm.FEATURES["explain"], pm.FEATURES["tutor"]
-        for k in ("explain", "translate", "read"):
-            self.assertEqual((pm.FEATURES[k]["models"], pm.FEATURES[k]["efforts"]),
+        big, small = pm.lists("explain", "claude"), pm.lists("tutor", "claude")
+        for k in ("explain", "translate", "read"):                            # 달러 상한이 없거나 큰 작성 줄의 Claude
+            self.assertEqual((pm.lists(k, "claude")["models"], pm.lists(k, "claude")["efforts"]),
                              (("opus", "sonnet", "haiku", "fable"), ("low", "medium", "high", "xhigh", "max")))
-        for k in ("tutor", "ideas"):
-            self.assertEqual((pm.FEATURES[k]["models"], pm.FEATURES[k]["efforts"]), (("opus", "sonnet", "haiku"), ("low", "medium", "high")))
-        for k in ("tutor_verify", "read_check"):
-            self.assertEqual((pm.FEATURES[k]["engine"], pm.FEATURES[k]["models"], pm.FEATURES[k]["efforts"]),
-                             ("codex", ("gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-luna"), paper_settings.EFFORTS))
+        self.assertEqual((pm.lists("read_check", "claude")["models"], pm.lists("read_check", "claude")["efforts"]),   # 검증 줄(Codex 검토 M2)
+                         (("opus", "sonnet", "haiku"), ("low", "medium", "high", "xhigh")))
+        for k in ("tutor", "ideas", "tutor_verify"):                          # 1회 달러 상한이 있는 줄의 Claude
+            self.assertEqual((pm.lists(k, "claude")["models"], pm.lists(k, "claude")["efforts"]), (("opus", "sonnet", "haiku"), ("low", "medium", "high")))
+        for k in pm.FEATURES:                                                 # Codex는 모든 줄이 같은 목록
+            self.assertEqual((pm.lists(k, "codex")["models"], pm.lists(k, "codex")["efforts"]),
+                             (("gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-luna"), paper_settings.EFFORTS))
+            self.assertEqual(set(pm.FEATURES[k]["engines"]), {"claude", "codex"})
         self.assertEqual({k for k, v in pm.FEATURES.items() if v["engine"] == "claude"}, {"explain", "translate", "tutor", "ideas", "read"})
+        self.assertEqual({k for k, v in pm.FEATURES.items() if v["engine"] == "codex"}, {"tutor_verify", "read_check"})
         self.assertNotIn("fable", small["models"])
         self.assertIn("max", big["efforts"])
 
@@ -94,13 +98,13 @@ class FileRules(unittest.TestCase):
                                                        "read": "sonnet", "engine_swap": {"model": "opus"},
                                                        "read_check": {"model": "gpt-6.2-astra", "effort": 3}}})
         prefs, warns = pm.load(self.f)
-        self.assertEqual(prefs, {"tutor": {"model": None, "effort": "high"}, "ideas": {"model": None, "effort": None},
-                                 "read_check": {"model": "gpt-6.2-astra", "effort": None}})
+        self.assertEqual(prefs, {"tutor": {"engine": None, "model": None, "effort": "high"}, "ideas": {"engine": None, "model": None, "effort": None},
+                                 "read_check": {"engine": None, "model": "gpt-6.2-astra", "effort": None}})
         self.assertEqual(len(warns), 5, warns)
 
     def test_check_is_strict(self):
         self.assertEqual(pm.check({"tutor": {"model": "haiku", "effort": None}, "explain": {"model": None, "effort": None}}),
-                         {"tutor": {"model": "haiku", "effort": None}})
+                         {"tutor": {"engine": None, "model": "haiku", "effort": None}})
         for bad in ({"tutor": {"model": "fable"}}, {"ideas": {"effort": "max"}}, {"read_check": {"effort": "max"}},
                     {"read_check": {"model": "claude-opus"}}, {"tutor_verify": {"effort": "ultra"}}, {"nope": {"model": "opus"}},
                     {"explain": {"model": "opus", "engine": "codex"}}, {"explain": "opus"}, {"explain": {"model": " opus"}},
@@ -109,9 +113,12 @@ class FileRules(unittest.TestCase):
                 pm.check(bad)
 
     def test_pick_marks_the_source(self):
-        prefs = {"read": {"model": None, "effort": "high"}}
-        self.assertEqual(pm.pick(prefs, "read", "opus", None), ("opus", "high", {"model": "default", "effort": "page"}))
-        self.assertEqual(pm.pick({}, "read_check", "gpt-6.1-sol", "high"), ("gpt-6.1-sol", "high", {"model": "default", "effort": "default"}))
+        d = {"claude": ("opus", None), "codex": ("gpt-6.1-sol", "high")}
+        prefs = {"read": {"engine": None, "model": None, "effort": "high"}}
+        self.assertEqual(pm.pick(prefs, "read", d), ("claude", "opus", "high", {"engine": "default", "model": "default", "effort": "page"}))
+        self.assertEqual(pm.pick({}, "read_check", d), ("codex", "gpt-6.1-sol", "high", {"engine": "default", "model": "default", "effort": "default"}))
+        self.assertEqual(pm.pick({"read": {"engine": "codex", "model": None, "effort": None}}, "read", d),
+                         ("codex", "gpt-6.1-sol", "high", {"engine": "page", "model": "default", "effort": "default"}))
 
 
 class Resolve(unittest.TestCase):
@@ -136,13 +143,17 @@ class Resolve(unittest.TestCase):
         return self.seen[-1], err.getvalue()
 
     def models(self, a):
-        return (a.claude_model, a.claude_effort, getattr(a, "codex_model", None), getattr(a, "codex_effort", None))
+        """→ (작성 모델, 작성 강도, 검증 모델, 검증 강도). 검증자가 없는 명령은 뒤 둘이 None."""
+        c = a.check or {}
+        return (a.write["model"], a.write["effort"], c.get("model"), c.get("effort"))
 
     def test_no_file_is_settings_yaml_and_no_effort(self):
         S = pr.SETTINGS
         a, err = self.resolve("read", "toy")
         self.assertEqual(self.models(a), (S["claude_model"], None, S["codex_model"], S["codex_effort"]))
-        self.assertEqual(a.model_source, {"claude": {"model": "default", "effort": "default"}, "codex": {"model": "default", "effort": "default"}})
+        self.assertEqual(a.model_source, {"write": {"engine": "default", "model": "default", "effort": "default"},
+                                          "check": {"engine": "default", "model": "default", "effort": "default"}})
+        self.assertEqual((a.write["engine"], a.check["engine"]), ("claude", "codex"))
         self.assertEqual((err, a.model_warnings), ("", []))
         self.assertEqual(self.models(self.resolve("explain", "toy")[0])[:2], (S["claude_model"], None))
 
@@ -151,7 +162,7 @@ class Resolve(unittest.TestCase):
         for cmd in ("read", "verify"):
             a, err = self.resolve(cmd, "toy")
             self.assertEqual(self.models(a), ("sonnet", "high", "gpt-6.2-sol", "xhigh"), cmd)
-            self.assertEqual(a.model_source["codex"], {"model": "page", "effort": "page"})
+            self.assertEqual(a.model_source["check"], {"engine": "default", "model": "page", "effort": "page"})
         self.assertEqual(self.models(self.resolve("explain", "toy")[0])[:2], ("fable", "max"))
         self.assertEqual(self.models(self.resolve("translate", "toy")[0])[:2], ("haiku", "low"))
 
@@ -160,11 +171,11 @@ class Resolve(unittest.TestCase):
         a, _ = self.resolve("read", "toy", "--claude-model", "opus", "--claude-effort", "low", "--codex-model", "gpt-6-luna",
                             "--codex-effort", "medium")
         self.assertEqual(self.models(a), ("opus", "low", "gpt-6-luna", "medium"))
-        self.assertEqual(a.model_source, {"claude": {"model": "cli", "effort": "cli"}, "codex": {"model": "cli", "effort": "cli"}})
+        self.assertEqual(a.model_source, {"write": {"engine": "cli", "model": "cli", "effort": "cli"}, "check": {"engine": "cli", "model": "cli", "effort": "cli"}})
         a, _ = self.resolve("explain", "toy", "--claude-model", "sonnet")
-        self.assertEqual((a.claude_model, a.claude_effort, a.model_source["claude"]), ("sonnet", "max", {"model": "cli", "effort": "page"}))
+        self.assertEqual((a.write["model"], a.write["effort"], a.model_source["write"]), ("sonnet", "max", {"engine": "cli", "model": "cli", "effort": "page"}))
         a, _ = self.resolve("explain", "toy", "--claude-model", "opus", "--model-source", "page")   # 웹 작업이 화면 값을 넘긴 경우
-        self.assertEqual(a.model_source["claude"], {"model": "page", "effort": "page"})
+        self.assertEqual(a.model_source["write"], {"engine": "page", "model": "page", "effort": "page"})
 
     def test_models_outside_the_row_are_refused_before_any_call(self):
         """Codex 검토 R1: 명시 인자도 그 줄의 목록이나 settings.yaml의 그 엔진 기본값만(입력 오류, 모델을 부르지 않음)."""
@@ -193,7 +204,7 @@ class Resolve(unittest.TestCase):
         put(self.f, PAGE)
         a, _ = self.resolve("read", "toyA", "--claude-model", "opus")
         self.assertEqual(self.models(a), ("opus", "high", "gpt-6.2-sol", "xhigh"))
-        self.assertEqual(a.model_source, {"claude": {"model": "cli", "effort": "page"}, "codex": {"model": "page", "effort": "page"}})
+        self.assertEqual(a.model_source, {"write": {"engine": "cli", "model": "cli", "effort": "page"}, "check": {"engine": "cli", "model": "page", "effort": "page"}})
 
     def test_broken_file_uses_defaults_and_says_so(self):
         put(self.f, b"{not json")
@@ -244,7 +255,8 @@ class CallArgv(unittest.TestCase):
 
 
 class ReadArgv(unittest.TestCase):
-    """독해 흐름 전체를 가짜 CLI(run_cmd)로: 작성은 늘 claude, 검증은 늘 codex. 고른 값·출처가 state·report.md에 남고 이어 하기는 처음 값."""
+    """독해 흐름 전체를 가짜 CLI(run_cmd)로: 엔진을 고르지 않으면(파일 없음·모델·강도만·명시 인자) 작성 claude, 검증 codex.
+    고른 값·출처가 state·report.md에 남고 이어 하기는 처음 값. 엔진을 바꾼 흐름은 test_engine_select."""
 
     def setUp(self):
         tpr.PaperRunTest.setUp(self)                         # 임시 기록 폴더·PDF·가짜 모델(Models)
@@ -307,8 +319,9 @@ class ReadArgv(unittest.TestCase):
                     self.assertEqual(a[a.index("-m") + 1], xm)
                     self.assertIn(pr.codex_opt("model_reasoning_effort", xe)[1], a)
                 st = self.state(out["run_id"])
-                self.assertEqual((st["models"]["claude"]["requested"], st["models"]["claude"]["effort"],
-                                  st["models"]["codex"]["model"], st["models"]["codex"]["reasoning_effort"]), (cm, ce, xm, xe))
+                self.assertEqual((st["models"]["write"]["engine"], st["models"]["write"]["model"], st["models"]["write"]["effort"],
+                                  st["models"]["check"]["engine"], st["models"]["check"]["model"], st["models"]["check"]["effort"]),
+                                 ("claude", cm, ce, "codex", xm, xe))
                 report = Path(out["report"]).read_text("utf-8")
                 self.assertIn(f"강도 {ce or '기본'}", report)
                 self.assertIn("출처 모델", report)
@@ -323,7 +336,7 @@ class ReadArgv(unittest.TestCase):
         st = self.state(out["run_id"])
         self.assertEqual(len(st["model_warnings"]), 1)
         self.assertEqual(out["model_warnings"], st["model_warnings"])
-        self.assertEqual(st["models"]["claude"]["source"], {"model": "default", "effort": "default"})
+        self.assertEqual(st["models"]["write"]["source"], {"engine": "default", "model": "default", "effort": "default"})
         self.assertIn("모델 설정 경고", Path(out["report"]).read_text("utf-8"))
         self.assertTrue(all("--effort" not in a for a in self.write_stage()))
 
@@ -381,7 +394,7 @@ class ExplainTranslateEffort(unittest.TestCase):
                 code, out = tec.ExplainRunTest.main(self, "explain", tec.CK, "--no-export")
                 self.assertEqual((code, seen), (0, want), out)
                 st = tec.ExplainRunTest.state(self, out["run_id"])
-                self.assertEqual(st["models"]["claude"]["requested"], "fable" if data else pr.SETTINGS["claude_model"])
+                self.assertEqual(st["models"]["write"]["model"], "fable" if data else pr.SETTINGS["claude_model"])
 
     def test_translate(self):
         for data, want in ((None, None), (PAGE, "low")):
@@ -400,11 +413,13 @@ class RequestEffort(unittest.TestCase):
     """아이디어·읽은 논문·튜터 요청 JSON의 effort: 그 기능 목록만, 없으면 칸 자체가 없다(지금과 같은 호출)."""
 
     def test_lists(self):
-        self.assertEqual(pr.request_effort({}, "ideas"), {})
-        self.assertEqual(pr.request_effort({"effort": "high"}, "tutor"), {"effort": "high"})
-        for bad in ("xhigh", "max", 3, "", ["high"]):
-            with self.subTest(bad=bad), self.assertRaises(pr.AskError) as cm:
-                pr.request_effort({"effort": bad}, "tutor")
+        self.assertEqual(pr.request_effort({}, "ideas", "claude"), {})
+        self.assertEqual(pr.request_effort({"effort": "high"}, "tutor", "claude"), {"effort": "high"})
+        self.assertEqual(pr.request_effort({"effort": "xhigh"}, "tutor", "codex"), {"effort": "xhigh"})   # Codex 목록은 xhigh까지
+        for engine, bad in (("claude", "xhigh"), ("claude", "max"), ("claude", 3), ("claude", ""), ("claude", ["high"]),
+                            ("codex", "max"), ("codex", None)):                                       # Codex는 강도가 꼭 있어야 한다
+            with self.subTest(engine=engine, bad=bad), self.assertRaises(pr.AskError) as cm:
+                pr.request_effort({"effort": bad}, "tutor", engine)
             self.assertEqual(cm.exception.code, "input")
 
     def test_ask_engine_passes_effort_only_when_set(self):

@@ -2,7 +2,7 @@
 // 저장한 기록을 다시 열거나 지운다. 모델 출력·제목·사유는 모두 textContent와 DOM 요소로만 넣는다(HTML 문자열을 넣지 않음, XSS 방지).
 // 링크는 이 서버의 논문 보기(/paper/<citekey>#page=N)만 만들고 citekey는 encodeURIComponent로 넣는다(바깥 주소를 만들지 않음).
 // 서버 쪽 경계(호출 직전 예약·하루 상한·한 번에 1건·취소·LAN 로그인)는 app/ideas.py와 server.py guard.
-import { getJSON, postJSON, fmtTime, elapsed } from "./common.js";
+import { getJSON, postJSON, fmtTime, elapsed, engineName, NO_COST } from "./common.js";
 import { initFontSize } from "./view.js";
 
 const $ = (id) => document.getElementById(id);
@@ -238,9 +238,9 @@ function init() {
     if (d.limits) {
       st.max = d.limits.max_papers;
       $("maxPapers").textContent = String(st.max);
-      $("limitsNote").textContent = `한 번에 1건, Claude(${d.limits.model}) 1회·도구 없음(다시 부르지 않음), 시간 상한 ${d.limits.timeout_seconds}초. ` +
+      $("limitsNote").textContent = `한 번에 1건, ${engineName(d.limits.engine)}(${d.limits.model}) 1회·도구 없음(다시 부르지 않음), 시간 상한 ${d.limits.timeout_seconds}초. ` +
         `하루 ${d.limits.daily_calls}회·확인된 비용 ${usd(d.limits.daily_cost_usd)}에 이르면 다음 생성을 받지 않습니다(임계값, 절대 청구 상한 아님). ` +
-        "실행 중에도 \"취소\"로 끝낼 수 있습니다(그때까지의 비용은 듭니다).";
+        "실행 중에도 \"취소\"로 끝낼 수 있습니다(그때까지의 비용은 듭니다)." + (d.limits.engine === "codex" ? ` Codex: ${NO_COST}.` : "");
     }
     if (d.usage) $("usage").textContent = `· 오늘 ${d.usage.calls}회 · 확인된 비용 ${usd(d.usage.cost_usd)}` +
       (d.usage.cost_unknown ? ` · 비용 미확인 ${d.usage.cost_unknown}회` : "");

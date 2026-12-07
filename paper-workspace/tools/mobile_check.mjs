@@ -166,14 +166,14 @@ function tutor(stage, over = {}) {
     answers: [{ at: ago(60), text: `${LONG_KO} ${LONG_URL}`, score: passed ? 8 : 4, evidence: TU_EV, reused: false }], key: passed ? { answer: `${LONG_KO} ${LONG_TOKEN}`, rubric: [LONG_KO, LONG_URL] } : null });
   const note = { concepts: concepts.slice(0, 3).map((c) => ({ ...c, text: TU_TRY("passed").text, evidence: TU_EV })), answers: [{ ...q(2, true), text: LONG_KO, score: 8, evidence: TU_EV }], open: [`남은 개념: ${LONG_TOKEN}`, "Q4: 4/10(다시 답할 질문)"] };
   return { runner: true, current: null, hold: null, archived: 2, goals: { understand: "이해", present: "발표", apply: "연구 적용" },
-    usage: { day: "2026-11-29", calls: 42, cost_usd: 2.9876, cost_unknown: 3, paper_calls: 90, paper_cost_usd: 9.8765, paper_cost_unknown: 1, codex_calls: 2, codex_today: 0, unreadable: 1 },
-    limits: { daily_cost_usd: 3, paper_cost_usd: 10, daily_calls: 80, text_chars: 1200, pass_score: 6, model: "opus", codex_model: "gpt-6.1-sol", verify_max: 3 },
+    usage: { day: "2026-11-29", calls: 42, cost_usd: 2.9876, cost_unknown: 3, paper_calls: 90, paper_cost_usd: 9.8765, paper_cost_unknown: 1, codex_calls: 2, codex_today: 0, verify_today: 0, unreadable: 1 },
+    limits: { daily_cost_usd: 3, paper_cost_usd: 10, daily_calls: 80, text_chars: 1200, pass_score: 6, engine: "claude", model: "opus", effort: null, verify_engine: "codex", verify_model: "gpt-6.1-sol", verify_max: 3, verify_budget_usd: 1, pair_problem: null },
     session: { id: "20261129-000000-abcdef", citekey: "toy2026paper", created: ago(9000), updated: ago(10), goal: "present", stage, active: stage !== "note", pending: null, last: null,
       stages: order.map((id, k) => ({ id, label: ["지도", "설명", "질문", "한 장 노트"][k], state: k < at ? "done" : k === at ? "current" : "todo", open: true })),
       map: { security: true, pages: 40, pages_included: 31, reused: false, target: { step: 4, why: `${LONG_KO} ${LONG_TOKEN}` }, targets: { understand: { step: 3, why: "이유" }, present: { step: 4, why: "이유" }, apply: { step: 5, why: "이유" } },
         ladder: [1, 2, 3, 4, 5].map((k) => ({ step: k, title: ["용어", "흐름", "이유", "직접 판단", "남의 결과 비판"][k - 1], focus: k > 3 ? "평가 설계·기준선·일반화 비판" : null, can_do: `${LONG_KO} ${k === 5 ? LONG_TOKEN : ""}` })) },
       concepts, question: at === 2 ? { ...q(5, false), retry: true } : null, asked: at >= 2 ? [q(1, true), q(2, true), q(3, false)] : [], questions_ready: at >= 2, question_total: 10, note,
-      verifications: at >= 2 ? [{ at: ago(30), model: "gpt-6.1-sol", tokens: { tokens_used: "16,853" }, items: [{ n: 1, score: 5, claude: 9, evidence: TU_EV }] }] : [], ...over } };
+      verifications: at >= 2 ? [{ at: ago(30), engine: "codex", model: "gpt-6.1-sol", tokens: { tokens_used: "16,853" }, items: [{ n: 1, score: 5, claude: 9, evidence: TU_EV }] }] : [], ...over } };
 }
 let pollN = 0;
 const tutorMock = (make) => [[/^\/api\/tutor\/toy2026paper$/, async () => make()]];
@@ -282,6 +282,17 @@ const STATES = [
     after: click("#fontSize [data-fs=m]") },
   { id: "tutor-questions", path: TP, ready: `document.querySelector("#tuDoc .tu-codex")`, mocks: tutorMock(() => tutor("questions")),
     setup: `(async()=>{${wait} document.querySelectorAll("#tuDoc details").forEach((d)=>{d.open=true;}); await sleep(200); return "ok";})()` },
+  // #102 엔진 선택: Codex 튜터 + Claude 표본 검증(카드 글·점수 이름), 손으로 고친 파일의 같은 엔진(검증 단추 막힘·이유 글)
+  { id: "tutor-engines", path: TP, ready: `document.querySelector("#tuDoc .tu-codex")`,
+    mocks: tutorMock(() => { const d = tutor("questions"); d.limits = { ...d.limits, engine: "codex", model: "gpt-6.1-sol", effort: "medium", verify_engine: "claude", verify_model: "sonnet" };
+      d.session.verifications = [{ ...d.session.verifications[0], engine: "claude", model: "sonnet", tokens: null }]; return d; }),
+    setup: `(async()=>{${wait} document.querySelectorAll("#tuDoc details").forEach((d)=>{d.open=true;}); await sleep(200); const x=document.querySelector("#tuDoc .tu-codex"); x.scrollIntoView({block:"start"}); await sleep(100); const t=x.textContent;
+      return /Claude 표본 검증/.test(t) && /Codex 9 · Claude 5/.test(t) ? "ok" : "엔진 글이 다름";})()` },
+  { id: "tutor-pair", path: TP, ready: `document.querySelector("#tuDoc .tu-codex")`,
+    mocks: tutorMock(() => { const d = tutor("questions"); d.limits = { ...d.limits, verify_engine: "claude", verify_model: "sonnet",
+      pair_problem: `튜터·튜터 표본 검증이(가) 같은 엔진(claude)이다. 작성자와 검증자는 다른 엔진이어야 한다 ${LONG_TOKEN}` }; return d; }),
+    setup: `(async()=>{${wait} const d=document.querySelector("#tuDoc .tu-codex"); d.open=true; d.scrollIntoView({block:"start"}); const c=d.querySelector("input[type=checkbox]"); c.checked=true; c.dispatchEvent(new Event("change")); await sleep(150);
+      const b=[...d.querySelectorAll("button")].find((x)=>/표본 검증/.test(x.textContent)); return b && b.disabled && /같은 엔진/.test(d.textContent) ? "ok" : "같은 엔진인데 검증 단추가 열림";})()` },
   { id: "tutor-pending", path: TP, ready: `document.getElementById("tuCancel")?.hidden === false`, mocks: tutorMock(() => tutor("explain", { pending: { op: "explain", at: ago(20), target: "c2", label: "설명 확인" } })) },
   { id: "tutor-note", path: TP, ready: `document.querySelector("#tuDoc .tu-evidence")`, mocks: tutorMock(() => tutor("note")) },
   { id: "tutor-cover", path: P, ready: `document.getElementById("explainCover")?.hidden === false`, mocks: tutorMock(() => tutor("explain")) },
@@ -342,6 +353,22 @@ const STATES = [
       warnings: [`설정 파일을 쓰지 않고 모든 줄을 기본값으로 부릅니다: JSON이 아님. ${LONG_TOKEN}`] })]],
     setup: `(async()=>{${wait} const s=document.getElementById("explain-model"); s.value="opus"; s.dispatchEvent(new Event("change",{bubbles:true})); await sleep(100);
       return document.getElementById("save").disabled && document.getElementById("reset").disabled && !document.getElementById("warns").hidden ? "ok" : "깨진 파일인데 저장·되돌리기가 열림";})()` },
+  // #102 엔진 선택: Codex를 고른 줄(목록·상한 글이 그 엔진 것), 짝이 같은 엔진(두 카드에 이유·저장 막힘), 실행 파일이 없는 엔진(그 카드에 이유·저장 막힘)
+  { id: "settings-engine", path: "/settings", ready: SET_READY, mocks: [[/^\/api\/settings\/models$/, async (u) => {
+      const d = await real(u), pick = { tutor: ["codex", null, null], tutor_verify: ["claude", "sonnet", null], explain: ["codex", "gpt-6.2-astra", "xhigh"] };
+      for (const r of d.rows) if (pick[r.key]) [r.engine, r.model, r.effort] = pick[r.key];
+      return { ...d, broken: null, warnings: [], installed: { claude: true, codex: true } }; }]],
+    setup: `(async()=>{${wait} await sleep(150); document.querySelector(".set-card[data-key=tutor]").scrollIntoView({block:"start"}); const card=(k)=>document.querySelector(\`.set-card[data-key=\${k}]\`), eng=(k)=>card(k).querySelector(".set-engine").textContent;
+      const shown=[...document.querySelectorAll(".set-pair,.set-missing")].filter((e)=>!e.hidden).length; const opts=[...document.getElementById("explain-model").options].map((o)=>o.value);
+      return eng("tutor")==="Codex" && eng("tutor_verify")==="Claude" && !shown && opts.includes("gpt-6.2-astra") && !opts.includes("opus") && /비용 미확인/.test(card("tutor").querySelector(".set-cap").textContent) ? "ok" : "엔진 카드가 다름";})()` },
+  { id: "settings-pair", path: "/settings", ready: SET_READY, mocks: [[/^\/api\/settings\/models$/, async (u) => ({ ...(await real(u)), broken: null, warnings: [], installed: { claude: true, codex: true } })]],
+    setup: `(async()=>{${wait} const s=document.getElementById("read-engine"); s.value="codex"; s.dispatchEvent(new Event("change",{bubbles:true})); await sleep(150);
+      const on=[...document.querySelectorAll(".set-pair")].filter((e)=>!e.hidden).map((e)=>e.closest(".set-card").dataset.key).join(",");
+      document.querySelector(".set-card[data-key=read] .set-pair").scrollIntoView({block:"center"}); await sleep(100);
+      return on==="read,read_check" && document.getElementById("save").disabled ? "ok" : "짝 경고 "+on;})()` },
+  { id: "settings-missing", path: "/settings", ready: SET_READY, mocks: [[/^\/api\/settings\/models$/, async (u) => ({ ...(await real(u)), broken: null, warnings: [], installed: { claude: true, codex: false } })]],
+    setup: `(async()=>{${wait} const s=document.getElementById("explain-engine"); s.value="codex"; s.dispatchEvent(new Event("change",{bubbles:true})); await sleep(150);
+      const m=document.querySelector(".set-card[data-key=explain] .set-missing"); m.scrollIntoView({block:"center"}); await sleep(100); return !m.hidden && document.getElementById("save").disabled && /실행 파일 없음/.test(s.selectedOptions[0].textContent) ? "ok" : "설치 안 된 엔진인데 저장이 열림";})()` },
   { id: "settings-lan", path: "/settings", ready: SET_READY, mocks: lanMock(true), setup: LAN },
   { id: "more-settings-list", barOnly: true, path: "/", ready: `document.getElementById("counts")?.textContent`, setup: MORE(['a[href="/settings"]']) },
   { id: "more-settings", barOnly: true, path: "/settings", ready: SET_READY, setup: MORE(['a[href="/ideas"]', 'a[href="/reading"]']) },

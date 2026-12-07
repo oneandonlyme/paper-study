@@ -439,12 +439,14 @@ class JobManager:
 
     def _model_fields(self, op):
         """줄에 넣을 때 이 서버(data_dir)의 설정 화면 값을 고정한다 → 작업 칸. 고른 칸만 model_args(command가 인자로 넘김),
-        '기본값 따름'이면 넘기지 않아 파일이 없을 때 argv가 지금과 같다. 대체 경고 문장은 작업 화면에 보인다. 이어 하기는 run state 값."""
+        '기본값 따름'이면 넘기지 않아 파일이 없을 때 argv가 지금과 같다. 엔진도 화면에서 고른 줄만 넘긴다(Claude를 골랐어도 넘겨,
+        줄에 넣은 뒤 화면을 Codex로 바꿔도 그 작업의 엔진이 바뀌지 않게).
+        대체 경고 문장은 작업 화면에 보인다. 이어 하기는 run state 값."""
         if op not in ("explain", "translate"):
             return {}
         from .modelprefs import ModelPrefs                     # modelprefs가 이 모듈(JobError)을 import한다
-        m, e, src = ModelPrefs(self.settings).pick(op)
-        args = {k: v for k, v in (("model", m), ("effort", e)) if src[k] == "page"}
+        eng, m, e, src = ModelPrefs(self.settings).pick(op)
+        args = {k: v for k, v in (("model", m), ("effort", e)) if src[k] == "page"} | ({"engine": eng} if src["engine"] == "page" else {})
         return ({"model_args": args} if args else {}) | ({"model_warnings": src["warnings"]} if src.get("warnings") else {})
 
     def _new_job(self, kind, citekey, target, extra=None, op="explain"):
@@ -551,8 +553,10 @@ class JobManager:
         if op == "translate":
             cmd += self._trial_dirs()
         ma = job.get("model_args") if isinstance(job.get("model_args"), dict) else {}
-        given = [x for k, flag in (("model", "--claude-model"), ("effort", "--claude-effort")) if isinstance(ma.get(k), str)
-                 for x in (flag, ma[k])]                    # paper_run이 줄별 목록으로 다시 검사한다
+        pinned = ma.get("engine") if ma.get("engine") in ("claude", "codex") else None   # 이 기능 전 작업(engine 칸 없음) = 넘기지 않음(claude)
+        eng = pinned or "claude"
+        given = (["--engine", pinned] if pinned else []) + \
+            [x for k in ("model", "effort") if isinstance(ma.get(k), str) for x in (f"--{eng}-{k}", ma[k])]   # paper_run이 줄·엔진별 목록으로 다시 검사한다
         return cmd + (given + ["--model-source", "page"] if given else []) + ["--", str(job["target"])]
 
     def _loop(self):

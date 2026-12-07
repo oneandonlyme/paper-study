@@ -850,6 +850,7 @@ body { overflow-wrap: break-word; }
 .set-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 8px 12px; margin-top: 6px; }
 .set-field { display: grid; gap: 4px; min-width: 0; }
 .set-field select { width: 100%; }
+.set-pair, .set-missing { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--bad-fill); color: var(--bad); overflow-wrap: anywhere; }
 .set-costly, .set-warn { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--warn-fill); color: var(--warn); overflow-wrap: anywhere; }
 .set-warn p { margin: 0; }
 .set-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }

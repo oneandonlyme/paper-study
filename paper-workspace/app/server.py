@@ -27,7 +27,7 @@
     캐시만 읽는다(바깥 요청 없음). 위 장치를 그대로 거치며(guard는 고치지 않음) 생성 본문은 4KiB까지. LAN 쪽에서 로그인 전에 /ideas를
     열면 401(로그인 화면으로 보내는 경로는 / ·/paper/만이라 목록에서 로그인한 뒤 연다).
   - AI 모델·강도 설정: GET /settings(화면)·GET·POST /api/settings/models(app/modelprefs.py). web/settings/models.json만 쓰고 값은
-    config/paper_models.py 허용 목록의 항목만 받는다(엔진은 못 바꿈, 본문 4KiB). 위 장치를 그대로 거친다(guard는 고치지 않음).
+    config/paper_models.py 허용 목록의 항목만 받는다(줄마다 엔진 claude·codex, 작성·검증 짝이 같은 엔진이면 400, 본문 4KiB). 위 장치를 그대로 거친다(guard는 고치지 않음).
   - 튜터: /api/tutor/<citekey>*. paper_run.py tutor·tutor-export 하위 프로세스(app/tutor.py)만 부른다. 위 장치를 그대로 거치며
     (guard는 고치지 않음) 설명·답 본문은 16KiB, 나머지는 4KiB까지. 정답이 되는 칸은 tutor.public이 걸러 보내지 않는다.
 """

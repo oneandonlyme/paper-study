@@ -523,7 +523,7 @@ class CliTests(Tmp):
         import inspect
         src = inspect.getsource(pr.run_reading)
         self.assertEqual(src.count("_ask_engine("), 1)
-        self.assertIn('"engine": "claude"', src)
+        self.assertIn('"engine": req["engine"]', src)               # 설정 화면 아이디어 줄의 엔진(기본 claude)
 
     def test_no_note_paper_with_text_is_allowed(self):
         mine = "사용자는 「실환경이 더 궁금하다」라고 적었다 [내글-P1-M1]."

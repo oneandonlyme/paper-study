@@ -833,8 +833,8 @@ console.log(JSON.stringify({ tags, chips, text: box.textContent, states }));
         self.addCleanup(tmp.cleanup)
         run, shim = tmp.root / "run.mjs", tmp.root / "tutor.mjs"
         run.write_text(script, encoding="utf-8")
-        shim.write_text((STATIC / "js" / "tutor.js").read_text("utf-8").replace('import { getJSON, postJSON, fmtTime, elapsed } from "./common.js";',
-                                                                                "const getJSON=null, postJSON=null, fmtTime=(x)=>x, elapsed=()=>'';"), encoding="utf-8")
+        shim.write_text((STATIC / "js" / "tutor.js").read_text("utf-8").replace('import { getJSON, postJSON, fmtTime, elapsed, engineName, NO_COST } from "./common.js";',
+                                                                                "const getJSON=null, postJSON=null, fmtTime=(x)=>x, elapsed=()=>'', engineName=(e)=>(e===\"codex\"?\"Codex\":\"Claude\"), NO_COST='비용 미확인';"), encoding="utf-8")
         p = subprocess.run([node, str(run), shim.as_uri()], capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(p.returncode, 0, p.stderr)
         out = json.loads(p.stdout)

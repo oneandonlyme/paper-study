@@ -463,6 +463,30 @@ class PaperRunTest(unittest.TestCase):
             pr.check_compare({"citekey": CK, "compared_refs": full, "mismatches": [{**MISMATCH, "note_ref": "C99"}]},
                              CK, self.note)
 
+    def test_h1_out_of_schema_verifier_output_codex_path(self):
+        """Codex 검토 H1(기본 Codex 검증에도 같은 로컬 스키마 검사, argv는 그대로): enum 밖 type은 형식 오류 → 1회 다시 → invalid_output."""
+        self.models.compare_mismatches = lambda r: [{**MISMATCH, "type": "condition-mismach"}]
+        code, out = self.main("read", CK)
+        st = self.state(out["run_id"])
+        self.assertEqual((code, st["status"], st["failure"]["code"]), (2, "failed", "invalid_output"))
+        self.assertEqual(self.models.calls.count("stage2"), 2)
+        full = pr.note_refs(self.note)[0]
+        for bad, word in (({**EXTRACT, "results": [{**EXTRACT["results"][0], "page": "2"}]}, "results[0].page: integer 아님"),
+                          ({**EXTRACT, "results": [{**EXTRACT["results"][0], "page": True}]}, "results[0].page: integer 아님"),
+                          ({**EXTRACT, "extra": 1}, "$.extra: 스키마 밖 키"),
+                          ({k: v for k, v in EXTRACT.items() if k != "notes"}, "$.notes: 없음"),
+                          ({**EXTRACT, "conclusions": [{"id": "V2", "statement": "s", "page": 2}]}, "conclusions[0].evidence_quote: 없음")):
+            with self.subTest(word=word), self.assertRaises(pr.OutputError) as cm:
+                pr.check_extract(bad, CK)
+            self.assertIn(word, str(cm.exception))
+        for m, word in (({**MISMATCH, "page": "2"}, "page: integer|null 아님"), ({**MISMATCH, "reason": None}, "reason: string 아님"),
+                        ({k: v for k, v in MISMATCH.items() if k != "reason"}, "reason: 없음")):
+            with self.subTest(word=word), self.assertRaises(pr.OutputError) as cm:
+                pr.check_compare({"citekey": CK, "compared_refs": full, "mismatches": [m]}, CK, self.note)
+            self.assertIn(word, str(cm.exception))
+        pr.check_extract(EXTRACT, CK)
+        pr.check_compare({"citekey": CK, "compared_refs": full, "mismatches": [{**MISMATCH, "page": None, "evidence_quote": None}]}, CK, self.note)
+
     def test_f2_empty_recheck_coverage_is_not_verified(self):
         self.models.compare_mismatches = lambda r: [MISMATCH] if r == 0 else []
         self.models.recheck_checked = []

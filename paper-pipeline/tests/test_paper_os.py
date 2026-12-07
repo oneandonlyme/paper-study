@@ -450,12 +450,13 @@ class Stage1AuditTests(Base):
         pages = self.dir / "pages.txt"
         pages.write_text("=== p.1 ===\nx\n", encoding="utf-8")
         (work / "pages.txt").write_text("x", encoding="utf-8")
-        run = types.SimpleNamespace(state={"citekey": "a", "command": "read"}, p=lambda *a: self.dir.joinpath(*a))
+        run = types.SimpleNamespace(state={"citekey": "a", "command": "read"}, p=lambda *a: self.dir.joinpath(*a),
+                                    role=lambda r: {"engine": "codex" if r == "check" else "claude"})
         (self.dir / "prompt.txt").write_text("p", encoding="utf-8")
 
         def go(command):
             call = {"commands": [{"command": command, "cwd": str(work)}], "prompt": {"path": "prompt.txt"}, "raw": "raw.json", "files_before": [{"name": "pages.txt"}]}
-            with mock.patch.object(pr, "codex_stage", return_value=({}, [call], work)), mock.patch.object(pr, "evidence", side_effect=RuntimeError("통과")):
+            with mock.patch.object(pr, "check_stage", return_value=({}, [call], work)), mock.patch.object(pr, "evidence", side_effect=RuntimeError("통과")):
                 pr.do_codex_extract(run, pages)
         with windows():
             with self.assertRaisesRegex(RuntimeError, "통과"):

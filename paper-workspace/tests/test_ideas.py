@@ -536,8 +536,8 @@ console.log(JSON.stringify({ tags, chips, heads, text: box.textContent }));
         runner.write_text(script, encoding="utf-8")
         shim = tmp.root / "ideas.mjs"
         src = (STATIC / "js" / "ideas.js").read_text("utf-8").replace(
-            'import { getJSON, postJSON, fmtTime, elapsed } from "./common.js";',
-            "const getJSON=null, postJSON=null, fmtTime=(x)=>x, elapsed=()=>'';").replace(
+            'import { getJSON, postJSON, fmtTime, elapsed, engineName, NO_COST } from "./common.js";',
+            "const getJSON=null, postJSON=null, fmtTime=(x)=>x, elapsed=()=>'', engineName=(e)=>(e===\"codex\"?\"Codex\":\"Claude\"), NO_COST='비용 미확인';").replace(
             'import { initFontSize } from "./view.js";', "const initFontSize=null;")   # 글자 크기 단추는 화면에서만
         shim.write_text(src, encoding="utf-8")
         p = subprocess.run([node, str(runner), shim.as_uri()], capture_output=True, text=True, encoding="utf-8", timeout=30)

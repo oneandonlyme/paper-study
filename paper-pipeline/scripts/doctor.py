@@ -115,13 +115,20 @@ def check(claude=None, codex=None):
     clis = [check_cli("claude", claude or SETTINGS["claude_command"]), check_cli("codex", codex or SETTINGS["codex_command"])]
     return {"ok": not clis[0]["problems"], "settings_version": SETTINGS["settings_version"], "notice": SETTINGS["notice"],
             "places": paper_paths.summary().split("\n")[0], "clis": clis, "features": features(), "env_keys": env_keys(),
-            "model_prefs": model_prefs()}
+            "model_prefs": model_prefs({c["name"]: c["path"] for c in clis})}
 
 
-def model_prefs():
-    """설정 화면 파일(<web_dir>/settings/models.json): 고른 줄 이름과 경고. 파일이 없으면 줄 없음(settings.yaml 값 그대로)."""
+def model_prefs(paths=None):
+    """설정 화면 파일(<web_dir>/settings/models.json): 고른 줄 이름·Codex를 고른 줄과 경고. 파일이 없으면 줄 없음(settings.yaml 값 그대로).
+    paths({"claude"|"codex": 실행 파일|None}): 고른 엔진이 없으면 그 줄 이름과 함께 경고(그 줄만 cli_missing으로 멈춘다)."""
     prefs, warns = paper_models.read(paper_paths.MODEL_PREFS)
-    return {"rows": sorted(k for k, v in prefs.items() if v.get("model") or v.get("effort")), "warnings": warns}
+    engines = {k: paper_models.engine_of(prefs.get(k), k) for k in paper_models.FEATURES}
+    why = paper_models.pair_problem(engines)
+    missing = sorted(k for k, e in engines.items() if paths and not paths.get(e) and (prefs.get(k) or {}).get("engine"))
+    return {"rows": sorted(k for k, v in prefs.items() if any(v.values())),
+            "codex_rows": sorted(k for k, e in engines.items() if e == "codex" and (prefs.get(k) or {}).get("engine")),
+            "warnings": warns + ([f"{why}: 이 파일로는 독해·튜터 검증을 부르기 전에 거절한다"] if why else [])
+            + ([f"고른 엔진의 실행 파일이 없는 줄: {', '.join(missing)}(그 줄만 cli_missing으로 멈춘다)"] if missing else [])}
 
 
 def show(res):
@@ -136,7 +143,8 @@ def show(res):
                  + (f"({f['notion']})" if isinstance(f["notion"], str) else ""))
     lines.append(f".env 키: {', '.join(res['env_keys']) or '없음'}")
     mp = res.get("model_prefs") or {"rows": [], "warnings": []}
-    lines.append("모델 설정 화면: " + (f"고른 줄 {', '.join(mp['rows'])}" if mp["rows"] else "고른 줄 없음(settings.yaml 값)"))
+    lines.append("모델 설정 화면: " + (f"고른 줄 {', '.join(mp['rows'])}" if mp["rows"] else "고른 줄 없음(settings.yaml 값)")
+                 + (f" · Codex를 고른 줄 {', '.join(mp['codex_rows'])}(비용 미확인 · 호출 수 상한만)" if mp.get("codex_rows") else ""))
     lines += [f"  경고: {w}" for w in mp["warnings"]]
     lines.append("점검 결과: " + ("Claude를 쓸 수 있다" if res["ok"] else "위 '문제'를 고친 뒤 다시 ./paper-run doctor"))
     return "\n".join(lines)

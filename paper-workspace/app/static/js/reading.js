@@ -1,7 +1,7 @@
 // 읽은 논문 비교 → 빈틈 → 아이디어 화면. 비교표는 검증 노트와 내 글에 적힌 값만 보이고 모델을 부르지 않는다.
 // 노트·내 글·모델 출력·사유는 모두 textContent와 DOM 요소로만 넣는다(HTML 문자열을 넣지 않음). 링크는 이 서버의 논문 보기(paperLink)뿐이다.
-// 모델로 나가는 것은 "Claude로 보낼 내용 확인"에서 사용자가 누른 뒤뿐이고, 보낼 글 묶음을 [논문 번호, 종류, 글 해시]로 명시한다(서버가 다시 확인).
-import { getJSON, postJSON, fmtTime, elapsed } from "./common.js";
+// 모델로 나가는 것은 "AI로 보낼 내용 확인"에서 사용자가 누른 뒤뿐이고, 보낼 글 묶음을 [논문 번호, 종류, 글 해시]로 명시한다(서버가 다시 확인).
+import { getJSON, postJSON, fmtTime, elapsed, engineName, NO_COST } from "./common.js";
 import { initFontSize } from "./view.js";
 import { el, badge, paperLink, plainChip, renderIdeas, usd, mainModel, STATUS, CRITERIA, POLL_MS } from "./ideas.js";
 
@@ -224,7 +224,7 @@ function sourceChips(refs, rec, jump) {
 
 function init() {
   initFontSize($("fontSize"));
-  const st = { reads: [], chosen: [], max: 20, cmp: null, cmpSeq: 0, records: [], current: null, rec: null, openId: null, openSeq: 0, refSeq: 0, gaps: new Set(), send: null, delArm: null, timer: null, runner: true };
+  const st = { reads: [], chosen: [], max: 20, cmp: null, cmpSeq: 0, records: [], current: null, rec: null, openId: null, openSeq: 0, refSeq: 0, gaps: new Set(), send: null, delArm: null, timer: null, runner: true, engine: "claude" };
   const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
   // ── 고르기 ──
@@ -400,7 +400,7 @@ function init() {
     const notes = papers.filter((p) => p.note.status === "ok");
     body.replaceChildren();
     const ul = el("ul", "rd-sendlist");
-    ul.append(el("li", null, `${op === "gaps" ? "빈틈 후보 3~7개" : `아이디어 ${st.send.count}개`}를 만들려고 Claude를 1회 부릅니다(도구 없음, 다시 부르지 않음).`));
+    ul.append(el("li", null, `${op === "gaps" ? "빈틈 후보 3~7개" : `아이디어 ${st.send.count}개`}를 만들려고 AI(${engineName(st.engine)})를 1회 부릅니다(도구 없음, 다시 부르지 않음).`));
     ul.append(el("li", null, `검증 노트 ${notes.length}편의 칸·근거 행(주장)·한계 ${notes.reduce((n, p) => n + (p.note.prompt_chars || 0), 0).toLocaleString()}자: ${notes.map((p) => `${p.label} ${p.citekey}`).join(", ") || "없음"}`));
     const skip = papers.filter((p) => p.note.status !== "ok");
     if (skip.length) ul.append(el("li", null, `검증 노트 없이 넣는 논문: ${skip.map((p) => `${p.label} ${p.citekey}`).join(", ")}(내 글만 쓸 수 있음)`));
@@ -536,7 +536,8 @@ function init() {
     st.records = (d.records || []).filter((r) => r.kind);
     st.current = d.current || null;
     st.runner = d.runner;
-    if (d.limits) $("limitsNote").textContent = `한 번에 1건, Claude(${d.limits.model}) 1회·도구 없음(다시 부르지 않음), 시간 상한 ${d.limits.timeout_seconds}초. 하루 ${d.limits.daily_calls}회·확인된 비용 ${usd(d.limits.daily_cost_usd)}을 연구 아이디어와 합쳐서 셉니다(임계값, 절대 청구 상한 아님). 지운 기록도 셉니다.`;
+    if (d.limits) st.engine = d.limits.engine;
+    if (d.limits) $("limitsNote").textContent = `한 번에 1건, ${engineName(d.limits.engine)}(${d.limits.model}) 1회·도구 없음(다시 부르지 않음), 시간 상한 ${d.limits.timeout_seconds}초. 하루 ${d.limits.daily_calls}회·확인된 비용 ${usd(d.limits.daily_cost_usd)}을 연구 아이디어와 합쳐서 셉니다(임계값, 절대 청구 상한 아님). 지운 기록도 셉니다.${d.limits.engine === "codex" ? ` Codex: ${NO_COST}.` : ""}`;
     if (d.usage) $("usage").textContent = `· 오늘 ${d.usage.calls}회 · 확인된 비용 ${usd(d.usage.cost_usd)}` + (d.usage.cost_unknown ? ` · 비용 미확인 ${d.usage.cost_unknown}회` : "");
     const say = !d.runner ? "이 서버는 지금 아이디어 실행기가 없습니다(기록 보기만)." : d.hold ? `다음 생성 보류: ${d.hold.reason}` : st.current ? `만드는 중 · ${elapsed(st.current.started)}${st.current.cancel ? " · 취소 요청함" : ""}` : was ? "" : null;
     if (say !== null) $("runMsg").textContent = say;

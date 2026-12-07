@@ -10,7 +10,7 @@
   stdout·stderr, cli/prompt.txt·cli.log. 목록·열기·삭제(사용자가 화면에서 고른 기록 하나만, 폴더째, 만드는 중이면 409).
 - 상한: 고른 논문 Settings.ideas_max_papers(5)편, 호출 1회 시간 ideas_timeout(900초, 웹은 +60초까지 기다린 뒤 끝냄), 입력·출력
   글자는 paper_run IDEAS_LIMITS(원문 합계 240,000자·해설/번역 합계 60,000자씩·연관 서지 60개·프롬프트 420,000자·출력 30,000자), 연관
-  서지 ideas_related_max(40)개. 하루(이 컴퓨터 날짜) 호출 수 ideas_daily_calls(10)·확인된 비용 ideas_daily_cost_usd($5)는 다음 호출 전에
+  서지 ideas_related_max(40)개. 하루(이 컴퓨터 날짜) 호출 수 ideas_daily_calls(10)·확인된 비용 ideas_daily_cost_usd($5, Claude로 부를 때만)는 다음 호출 전에
   보는 임계값이다(조교의 대화당 상한과 같은 방식, 절대 청구 상한 아님). 웹 요청·설정 파일로 올릴 수 없다.
 - 호출 직전 예약(조교와 같음): 상한 확인 → 기록을 status pending·counted true·cost_unknown으로 먼저 저장 → paper_run 시작. 끝나면
   generated | failed | cancelled | lost로 고친다. paper_run이 모델 호출 전에 거절했다고 JSON으로 알린 경우(model_called false)와 시작
@@ -387,7 +387,7 @@ class IdeasRunner:
     def limits(self):
         s = self.settings
         return {"max_papers": s.ideas_max_papers, "timeout_seconds": s.ideas_timeout, "daily_calls": s.ideas_daily_calls,
-                "daily_cost_usd": s.ideas_daily_cost_usd, "model": ModelPrefs(s).pick("ideas")[0], "related_max": s.ideas_related_max,
+                "daily_cost_usd": s.ideas_daily_cost_usd, "engine": (pk := ModelPrefs(s).pick("ideas"))[0], "model": pk[1], "related_max": s.ideas_related_max,
                 "counts": list(COUNTS), "reading_max_papers": s.reading_max_papers}
 
     def status(self):
@@ -519,11 +519,11 @@ class IdeasRunner:
             u = self._usage()[2]
             if u["calls"] >= s.ideas_daily_calls:
                 raise JobError(f"오늘 아이디어 호출이 상한 {s.ideas_daily_calls}회에 이르렀습니다.", 429)
-            if u["cost_usd"] >= s.ideas_daily_cost_usd:
+            if (request.get("engine") or "claude") == "claude" and u["cost_usd"] >= s.ideas_daily_cost_usd:   # 달러는 Claude만(Codex 검토 M6)
                 raise JobError(f"오늘 아이디어의 확인된 비용 ${u['cost_usd']}이(가) 상한 ${s.ideas_daily_cost_usd}에 이르렀습니다.", 429)
             rid = self.store.new_id()
             rec = {"format": FORMAT, "id": rid, "created": now_iso(), "ended": None, "status": "pending", "counted": True,
-                   "model": request["model"], "effort": request.get("effort"), "models": [], "main_model": None, "text": None, "check": None, "cost_usd": None, "cost_unknown": True,
+                   "engine": request.get("engine") or "claude", "model": request["model"], "effort": request.get("effort"), "models": [], "main_model": None, "text": None, "check": None, "cost_usd": None, "cost_unknown": True,
                    "model_seconds": None, "wall_seconds": None, "tokens": None, "context": None, "failure": None,
                    "message": "만드는 중(호출 예약됨)", "processes": None, "limits": self.limits()} | fields
             if kind:

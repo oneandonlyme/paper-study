@@ -319,7 +319,8 @@ class ExplainRunTest(unittest.TestCase):
         self.assertEqual((fm["citekey"], fm["title"], str(fm["created"])), (CK, "Toy Paper", pr.today()))
         self.assertIn(ec.BANNER, body)
         st = self.state(run_id)
-        self.assertEqual((st["command"], st["status"], list(st["models"])), ("explain", "passed", ["claude"]))
+        self.assertEqual((st["command"], st["status"], list(st["models"])), ("explain", "passed", ["write"]))
+        self.assertEqual(st["models"]["write"]["engine"], "claude")
         self.assertEqual(st["output_files"][0]["sha256"], pr.sha(note))
         self.assertEqual(out["usage"]["claude_calls"], 1)
         prompt = self.fake.prompts[0]
@@ -420,7 +421,7 @@ class ExplainRunTest(unittest.TestCase):
         args = mock.Mock(citekey=None, claude_model="opus", codex_model="m", codex_effort="high", timeout=10)
         run = pr.start_read(CK, args)
         self.assertTrue(re.fullmatch(rf"\d{{8}}-\d{{6}}-{CK}", run.state["run_id"]))
-        self.assertIn("codex", run.state["models"])
+        self.assertEqual((run.state["models"]["write"]["engine"], run.state["models"]["check"]["engine"]), ("claude", "codex"))
 
 
 if __name__ == "__main__":

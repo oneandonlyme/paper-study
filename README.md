@@ -90,23 +90,27 @@ Claude Code 안에서 `/paper-explain` 같은 스킬로 쓰려면 `./install.sh 
 
 ### AI 모델·추론 강도 (웹 화면 "AI 모델 설정", `/settings`)
 
-웹 화면 위 막대(휴대폰은 ⋯ 안)의 **AI 모델 설정**에서 기능마다 모델과 추론 강도를 고른다. 저장은 `<web_dir>/settings/models.json` 하나이고(`settings.yaml`은 고치지 않는다) 서버를 다시 켜지 않아도 다음 호출부터 쓴다.
+웹 화면 위 막대(휴대폰은 ⋯ 안)의 **AI 모델 설정**에서 기능마다 **엔진 → 모델 → 추론 강도** 순서로 고른다. 모델·강도 목록은 고른 엔진의 것이다. 저장은 `<web_dir>/settings/models.json` 하나이고(`settings.yaml`은 고치지 않는다) 서버를 다시 켜지 않아도 다음 호출부터 쓴다.
 
-| 줄 | 엔진(바꿀 수 없음) | 고를 수 있는 것 |
-|---|---|---|
-| 해설·번역·정밀 독해·재검증 작성(spin 검토 포함) | Claude | `opus`·`sonnet`·`haiku`·`fable`, 강도 기본·`low`~`xhigh`·`max` |
-| 튜터·아이디어(연구 아이디어 + 읽은 논문 빈틈) | Claude | `opus`·`sonnet`·`haiku`, 강도 기본·`low`~`high` |
-| 튜터 표본 검증·정밀 독해·재검증 검증 | Codex | `gpt-6.1-sol`·`gpt-6.2-sol`·`gpt-6.2-astra`·`gpt-6-luna`, 강도 `low`~`xhigh` |
+| 줄 | 기본 엔진 | Claude를 고르면 | Codex를 고르면 |
+|---|---|---|---|
+| 해설·번역·정밀 독해·재검증 작성(spin 검토 포함) | Claude | `opus`·`sonnet`·`haiku`·`fable`, 강도 기본·`low`~`xhigh`·`max` | `gpt-6.1-sol`·`gpt-6.2-sol`·`gpt-6.2-astra`·`gpt-6-luna`, 강도 `low`~`xhigh` |
+| 정밀 독해·재검증 검증 | Codex | `opus`·`sonnet`·`haiku`, 강도 기본·`low`~`xhigh`(`fable`·`max` 없음. 도구 없이, 원문 쪽은 프롬프트에) | 위와 같음 |
+| 튜터·아이디어(연구 아이디어 + 읽은 논문 빈틈) | Claude | `opus`·`sonnet`·`haiku`, 강도 기본·`low`~`high` | 위와 같음(강도 "기본값 따름" = `medium`) |
+| 튜터 표본 검증 | Codex | `opus`·`sonnet`·`haiku`, 강도 기본·`low`~`high` | 위와 같음 |
 
-- **처음엔 모든 줄이 "기본값 따름"**이고 지금과 똑같이 부른다(`settings.yaml`의 모델, Claude 강도는 넘기지 않음 = CLI 기본). 바꾸고 싶은 줄만 바꾼다.
-- **우선순위: 명시한 인자 > 이 화면 > `settings.yaml`.** 터미널·스킬(`/paper-read`·`/paper-verify`·`/paper-explain`)에서 `--claude-model`·`--claude-effort`·`--codex-model`·`--codex-effort`를 주면 그 값이 이긴다. 단 모델은 그 줄의 목록이나 `settings.yaml`의 `claude_model`·`codex_model` 값만 받는다(아니면 모델을 부르지 않고 거절). 터미널에서 목록 밖 모델을 쓰려면 `settings.yaml` 기본값으로 적는다. 이어 하기(`resume`)는 처음 run의 값을 그대로 쓴다. 튜터는 세션을 시작할 때 값을 고정한다(바꾸면 새 세션부터).
-- **주간 준비(목·토 22:00)는 화면의 정밀 독해 줄을 따른다.** 주간 준비는 커리큘럼의 `claude_model`만 `--claude-model`로 넘기므로 Claude 모델은 커리큘럼 값이고, Claude 강도와 Codex 모델·강도는 이 화면의 독해 작성·검증 줄 값이다(독해 작성 줄에 `max`를 고르면 사람이 보지 않는 주간 준비도 `max`로 부른다). 월요일 안내 글(산문)은 이 화면을 읽지 않는다. 주간 결과 JSON에는 모델 설정 경고가 나오지 않으니(독해 run의 `state.json`·`report.md`에는 남는다) 설정 화면의 경고를 본다.
-- **`fable`·`max`는 비용이 크다.** Fable은 Opus의 약 2배 단가다. 번역은 run 확인 비용 $10에서 멈출 수 있고, 정밀 독해·해설은 달러 상한이 없다. 비용 상한 값은 이 화면으로 바뀌지 않는다.
-- 엔진은 고를 수 없다(작성은 Claude, 검증은 Codex로 고정해 같은 AI가 자기 글을 검증하지 않게). 조교는 `assistants.yaml` 값을 쓰고 이 화면에는 읽기 전용으로만 보인다.
-- 파일이 깨졌으면(JSON 아님·형식 다름·64 KiB 초과·링크) 그 파일은 쓰지 않고 모든 줄을 기본값으로 부르며, 한 칸만 목록 밖이면 그 칸만 기본값이다. 어느 쪽이든 화면·터미널 표준 오류에 한 줄로 알리고 실행 기록(`state.json`의 `models.*.source`·`model_warnings`)과 독해 보고서(`report.md`)에 남는다. 화면은 깨진 파일을 덮어쓰지 않는다(고치거나 옮기면 다시 저장된다). 웹의 해설·번역 작업 줄, 아이디어·읽은 논문 결과, 튜터 화면에도 그 경고 문장이 보인다.
-- 웹의 해설·번역은 작업을 줄에 넣을 때 그 서버의 화면 값을 고정해, 고른 칸만 `--claude-model`·`--claude-effort`로 넘긴다(실행 기록의 출처는 `page`). `data_dir`을 바꾼 시험 인스턴스도 그 폴더의 화면 값이 이렇게 적용된다. 다만 "기본값 따름" 칸은 넘기지 않으므로 paper_run이 실제 `<web_dir>/settings/models.json`의 그 칸을 읽는다.
+- **처음엔 모든 줄이 "기본값 따름"**이고 지금과 똑같이 부른다(엔진은 작성 Claude·검증 Codex, `settings.yaml`의 모델, Claude 강도는 넘기지 않음 = CLI 기본). 바꾸고 싶은 줄만 바꾼다.
+- **작성자와 검증자는 다른 엔진이어야 한다.** 짝은 튜터 ↔ 튜터 표본 검증, 정밀 독해 작성 ↔ 검증이다. "기본값 따름"을 푼 뒤 같은 엔진이면(모델이 달라도) 화면이 저장하지 않고(400, 두 줄 이름과 이유), 파일을 손으로 고쳤어도 `paper_run`·튜터가 모델을 부르기 전에 거절한다(입력 오류, 비용 0). 튜터는 세션을 시작할 때 두 엔진을 고정한다.
+- **Codex는 비용을 알려 주지 않는다.** 달러 상한이 있는 줄(튜터·아이디어·번역)에서 Codex를 고르면 그 줄은 "비용 미확인 · 호출 수 상한만"이다(카드에 보인다). 호출마다 토큰 수만 기록한다. **API 키로 Codex를 쓰면 실제 달러 상한이 없다**(호출 수 상한만 걸린다). 튜터 표본 검증을 Claude로 하면 1회 $1 상한(코드 값)이 붙고 튜터 비용과 함께 센다.
+- **독해 검증을 Claude로 고르면** 도구 없이(`--tools ""`) 빈 작업 폴더에서 원문 쪽·노트를 프롬프트에 넣어 부르고, 응답 꼴을 기존 검사로 강제한다. 독립성 증거(도구 없음, 세션이 작성과 다름, 프롬프트 구성)는 `state.json`과 `report.md`에 남는다. 독해 작성을 Codex로 고르면 읽기 전용 샌드박스에서 글만 받으며, 명령을 하나라도 실행하면 그 단계를 멈춘다.
+- **우선순위: 명시한 인자 > 이 화면 > `settings.yaml`.** 터미널·스킬(`/paper-read`·`/paper-verify`·`/paper-explain`)에서 `--claude-model`·`--claude-effort`·`--codex-model`·`--codex-effort`를 주면 그 값이 이긴다. 해설·번역은 `--engine claude|codex`로 엔진을 고르고, 모델 인자만 주면 그 인자의 엔진(`--claude-*` = Claude, `--codex-*` = Codex)이다(둘을 함께 주면 거절). 모델은 그 줄·엔진의 목록이나 `settings.yaml`의 `claude_model`·`codex_model` 값만 받는다(아니면 모델을 부르지 않고 거절). 이어 하기(`resume`)는 처음 run의 값을 그대로 쓴다.
+- **주간 준비(목·토 22:00)는 엔진을 따르지 않는다.** 주간 준비는 커리큘럼의 `claude_model`을 `--claude-model`로 넘기므로 독해·재검증은 작성 Claude·검증 Codex로 고정되고, Claude 강도와 Codex 모델·강도는 이 화면의 독해 작성·검증 줄 값이다(독해 작성 줄에 `max`를 고르면 사람이 보지 않는 주간 준비도 `max`로 부른다). 화면에서 그 줄의 엔진을 바꿨으면 그 줄의 모델·강도는 다른 엔진 것이라 `settings.yaml` 기본값을 쓰고, 대체 경고를 실행 기록(`state.json`)과 `report.md`에 남긴다. 월요일 안내 글(산문)은 이 화면을 읽지 않는다.
+- **`fable`·`max`는 비용이 크다.** 해설·번역·정밀 독해 작성 줄에만 있다. Fable은 Opus의 약 2배 단가다. 번역은 run 확인 비용 $10에서 멈출 수 있고, 정밀 독해·해설은 달러 상한이 없다. 비용 상한 값은 이 화면으로 바뀌지 않는다.
+- 실행 파일이 없는 엔진(`settings.yaml`의 `claude_command`·`codex_command`가 PATH에 없음)은 고를 수 없다(저장 400). Gemini 등 다른 엔진은 없다. 조교는 `assistants.yaml` 값을 쓰고 이 화면에는 읽기 전용으로만 보인다.
+- 파일이 깨졌으면(JSON 아님·형식 다름·64 KiB 초과·링크) 그 파일은 쓰지 않고 모든 줄을 기본값으로 부르며, 한 칸만 목록 밖이면 그 칸만 기본값이다. 어느 쪽이든 화면·터미널 표준 오류에 한 줄로 알리고 실행 기록(`state.json`의 `models.*.source`·`model_warnings`)과 독해 보고서(`report.md`)에 남는다. 화면은 깨진 파일을 덮어쓰지 않는다(고치거나 옮기면 다시 저장된다). 웹의 해설·번역 작업 줄, 아이디어·읽은 논문 결과, 튜터 화면에도 그 경고 문장이 보인다. 엔진 칸이 없는 이전 판(1판) 파일은 모든 줄을 기본 엔진으로 읽고, 화면에서 저장하면 2판으로 쓴다. 이전 판 프로그램은 2판 파일을 "형식이 다름"으로 보고 모든 줄을 기본값으로 부른다.
+- 웹의 해설·번역은 작업을 줄에 넣을 때 그 서버의 화면 값을 고정해, 고른 칸만 `--engine`·`--claude-*`·`--codex-*`로 넘긴다(실행 기록의 출처는 `page`). `data_dir`을 바꾼 시험 인스턴스도 그 폴더의 화면 값이 이렇게 적용된다. 다만 "기본값 따름" 칸은 넘기지 않으므로 paper_run이 실제 `<web_dir>/settings/models.json`의 그 칸을 읽는다.
 - 환경변수 `CLAUDE_CODE_EFFORT_LEVEL`을 두었으면 화면의 Claude 강도보다 먼저 쓰일 수 있다(`./paper-run doctor`와 화면이 알린다).
-- 상한(하루 호출 수·비용, 파일 크기, 시간)은 설정 파일로 올릴 수 없게 했다. 바꾸려면 `paper-workspace/app/config.py`의 `Settings`(조교 `ask_*`, 아이디어 `ideas_*`, 튜터 `tutor_*`)와 `paper-pipeline/scripts/paper_run.py`의 `TRANSLATE_LIMITS`·`ASK_LIMITS`·`TUTOR_OPS`를 고치고 서버를 다시 켠다.
+- 상한(하루 호출 수·비용, 파일 크기, 시간)은 설정 파일로 올릴 수 없게 했다. 바꾸려면 `paper-workspace/app/config.py`의 `Settings`(조교 `ask_*`, 아이디어 `ideas_*`, 튜터 `tutor_*`)와 `paper-pipeline/scripts/paper_run.py`의 `TRANSLATE_LIMITS`·`ASK_LIMITS`·`TUTOR_OPS`(튜터 표본 검증을 Claude로 할 때의 1회 상한 `TUTOR_OPS["verify"]["budget_usd"]` = $1 포함)를 고치고 서버를 다시 켠다.
 
 ### 자료의 자리 (settings.yaml 위치 칸)
 

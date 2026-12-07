@@ -2,7 +2,7 @@
 // 진행은 서버(web/tutor)에 저장되어 다시 열면 이어진다. 서버가 정답이 되는 칸(요점·모범 답안·채점 기준·다음 질문)을 보내지 않는다(app/tutor.py public).
 // 모델 출력·내 글·사유는 모두 textContent와 DOM 요소로만 넣는다(HTML 문자열 없음, 링크 없음). 쪽 칩은 PDF의 그 쪽으로 간다.
 // 글 칸의 초안은 이 브라우저 탭(sessionStorage)에만 두고, 실패한 호출의 글은 서버 기록(last.text)에서 되살린다.
-import { getJSON, postJSON, fmtTime, elapsed } from "./common.js";
+import { getJSON, postJSON, fmtTime, elapsed, engineName, NO_COST } from "./common.js";
 
 const $ = (id) => document.getElementById(id);
 const POLL_MS = 1500;
@@ -230,7 +230,7 @@ export function initTutor({ citekey, detail, goToPage, onActive }) {
     const spent = badge(`오늘 ${usd(u.cost_usd)}/${usd(lim.daily_cost_usd)} · 이 논문 ${usd(u.paper_cost_usd)}/${usd(lim.paper_cost_usd)}`, over ? "bad" : "muted");
     line.replaceChildren(spent);
     if (u.cost_unknown) line.append(badge(`비용 미확인 호출 ${u.cost_unknown}회`, "warn"));
-    if (u.codex_calls) line.append(badge(`Codex 검증 ${u.codex_calls}회(비용 따로·금액 미확인)`));
+    if (u.codex_calls) line.append(badge(`Codex 호출 ${u.codex_calls}회(${NO_COST})`));
     line.append(el("span", "muted", "확인된 비용 기준 임계값(절대 상한 아님)"));
     if (u.unreadable) line.append(badge(`읽지 못한 호출 기록 ${u.unreadable}개(호출로 셈)`, "bad"));
     if (d.archived) line.append(el("span", "muted", `보관된 이전 진행 ${d.archived}개`));
@@ -279,7 +279,7 @@ export function initTutor({ citekey, detail, goToPage, onActive }) {
     doc.append(ol, el("p", "small muted", "하버드 AI 튜터 실험의 설계 원칙(먼저 생각하게 하고 조금씩 알려 주기)만 빌렸으며 같은 학습 효과를 보장하지 않습니다."));
     doc.append(goalPicker(st.goal, (g) => { st.goal = g; }));
     if (!detail.pdf_available) { doc.append(el("div", "error-box", "이 논문의 PDF가 없어 튜터를 시작할 수 없습니다.")); return; }
-    const b = button("지도 만들기", "primary", () => act("start", { goal: st.goal }), "도구 없는 Claude 1회. 비용이 든다(같은 논문의 저장된 지도가 있으면 다시 부르지 않음)");
+    const b = button("지도 만들기", "primary", () => act("start", { goal: st.goal }), `도구 없는 ${engineName(st.d.limits.engine)} 1회. 비용이 든다(같은 논문의 저장된 지도가 있으면 다시 부르지 않음)`);
     b.disabled = st.busy || !st.d.runner;
     doc.append(el("p", null), b);
   }
@@ -347,7 +347,7 @@ export function initTutor({ citekey, detail, goToPage, onActive }) {
   function renderQuestions(doc, s) {
     if (!s.questions_ready) {
       doc.append(el("h2", null, "지도교수 질문 10개"), el("p", null, "목표에 맞춰 쉬운 것(★1)부터 어려운 것(★5) 순서로 하나씩 묻습니다. 위협 모델·가정·평가·일반화 관점을 섞습니다."));
-      const b = button("질문 만들기", "primary", () => act("questions"), "도구 없는 Claude 1회. 비용이 든다(저장된 질문이 있으면 다시 부르지 않음)");
+      const b = button("질문 만들기", "primary", () => act("questions"), `도구 없는 ${engineName(st.d.limits.engine)} 1회. 비용이 든다(저장된 질문이 있으면 다시 부르지 않음)`);
       b.disabled = st.busy || !st.d.runner;
       doc.append(b);
       return;
@@ -376,27 +376,30 @@ export function initTutor({ citekey, detail, goToPage, onActive }) {
 
   function codexBox(s) {
     const det = el("details", "tu-codex");
-    det.open = st.codexOn || s.verifications.length > 0;
-    det.append(el("summary", null, "Codex 표본 검증(기본 꺼짐)"));
-    det.append(el("p", "small muted", `채점된 답 최대 ${st.d.limits.verify_max}건을 Codex(${st.d.limits.codex_model}, 읽기 전용)가 원문만 보고 Claude 점수를 모른 채 따로 채점합니다. 논문마다 하루 1회, Codex 비용은 Claude 비용과 따로이며 금액을 알 수 없어 토큰 수만 적습니다.`));
+    det.open = st.codexOn || s.verifications.length > 0 || !!st.d.limits.pair_problem;   // 막힌 까닭이 접힌 칸에 숨지 않게
+    const lim = st.d.limits, by = engineName(lim.engine), ve = engineName(lim.verify_engine);
+    det.append(el("summary", null, `${ve} 표본 검증(기본 꺼짐)`));
+    det.append(el("p", "small muted", `채점된 답 최대 ${lim.verify_max}건을 ${ve}(${lim.verify_model}, ${lim.verify_engine === "codex" ? "읽기 전용" : "도구 없음"})가 원문만 보고 ${by} 점수를 모른 채 따로 채점합니다. 논문마다 하루 1회. ` +
+      (lim.verify_engine === "codex" ? `Codex 비용은 Claude 비용과 따로이며 금액을 알 수 없어 토큰 수만 적습니다(${NO_COST}).` : `Claude로 검증하면 1회 비용 상한 $${lim.verify_budget_usd}, 튜터 비용과 함께 셉니다.`)));
     const l = el("label", "switch"), c = el("input");
     c.type = "checkbox";
     c.checked = st.codexOn;
-    const b = button("Codex 표본 검증", "", () => act("verify"));
-    const enable = () => { b.disabled = !st.codexOn || st.busy || !st.d.runner || st.d.usage.codex_today >= 1; };
+    const b = button(`${ve} 표본 검증`, "", () => act("verify"));
+    const enable = () => { b.disabled = !st.codexOn || st.busy || !st.d.runner || st.d.usage.verify_today >= 1 || !!lim.pair_problem; };
     c.addEventListener("change", () => { st.codexOn = c.checked; enable(); });
     enable();
     l.append(c, el("span", null, "켜기"));
     const row = el("div", "tu-row");
     row.append(l, b);
-    if (st.d.usage.codex_today >= 1) row.append(el("span", "small muted", "오늘은 이미 했습니다."));
+    if (st.d.usage.verify_today >= 1) row.append(el("span", "small muted", "오늘은 이미 했습니다."));
+    if (lim.pair_problem) det.append(el("p", "small error-box", lim.pair_problem));   // 같은 엔진이면 서버도 400으로 거절한다
     det.append(row);
     [...s.verifications].reverse().forEach((v) => {
-      det.append(el("div", "small tu-sub", `${fmtTime(v.at)} · ${v.model || "Codex"}${v.tokens?.tokens_used ? ` · 토큰 ${v.tokens.tokens_used}` : ""}`));
+      det.append(el("div", "small tu-sub", `${fmtTime(v.at)} · ${engineName(v.engine || "codex")} ${v.model || ""}${v.tokens?.tokens_used ? ` · 토큰 ${v.tokens.tokens_used}` : ""}`));
       const ul = el("ul");
       v.items.forEach((x) => {
         const li = el("li"), diff = x.claude == null ? null : x.score - x.claude;
-        li.append(el("span", null, `Q${x.n}: Claude ${x.claude ?? "?"} · Codex ${x.score} `), badge(diff === null ? "차이 모름" : diff === 0 ? "같음" : `차이 ${diff > 0 ? "+" : ""}${diff}`, diff !== null && Math.abs(diff) >= 3 ? "bad" : "muted"));
+        li.append(el("span", null, `Q${x.n}: ${by} ${x.claude ?? "?"} · ${engineName(v.engine || "codex")} ${x.score} `), badge(diff === null ? "차이 모름" : diff === 0 ? "같음" : `차이 ${diff > 0 ? "+" : ""}${diff}`, diff !== null && Math.abs(diff) >= 3 ? "bad" : "muted"));
         li.append(evidenceList(x.evidence, "근거 확인 안 됨"));
         ul.append(li);
       });

@@ -13,7 +13,7 @@
 <header class="topbar">
   <a class="brand" href="/">논문 작업공간</a>
   <span class="id-crumb">읽은 논문 비교</span>
-  <span class="local-badge">127.0.0.1 전용 · 비교표는 모델을 부르지 않음 · 빈틈·아이디어를 만들 때만 확인한 글을 Claude로 1회 보냄(도구 없음)</span>
+  <span class="local-badge">127.0.0.1 전용 · 비교표는 모델을 부르지 않음 · 빈틈·아이디어를 만들 때만 확인한 글을 AI(기본 Claude)로 1회 보냄(도구 없음)</span>
   <span class="spacer"></span>
   <a class="topbar-link" href="/ideas">연구 아이디어</a>
   <a class="topbar-link" href="/settings" data-more>AI 모델 설정</a>
@@ -64,7 +64,7 @@
 
   <section class="panel" id="next" aria-labelledby="nextTitle" hidden>
     <h2 id="nextTitle">3. 빈틈 찾기 · 아이디어</h2>
-    <p class="small muted id-lead">단추를 누르면 먼저 <strong>Claude로 보낼 내용</strong>을 보여 줍니다. 거기서 확인하고 눌러야 나갑니다.</p>
+    <p class="small muted id-lead">단추를 누르면 먼저 <strong>AI로 보낼 내용</strong>을 보여 줍니다. 거기서 확인하고 눌러야 나갑니다.</p>
     <div class="id-opts">
       <button class="btn primary" type="button" id="makeGaps">빈틈 후보 만들기</button>
       <label class="small id-rq"><input type="checkbox" id="useRq" checked> 내 연구 맥락 넣기</label>
@@ -85,7 +85,7 @@
   </section>
 
   <section class="panel rd-send" id="send" aria-labelledby="sendTitle" hidden>
-    <h2 id="sendTitle" tabindex="-1">Claude로 보낼 내용 확인</h2>
+    <h2 id="sendTitle" tabindex="-1">AI로 보낼 내용 확인</h2>
     <div id="sendBody"></div>
     <div class="form-msg" id="sendMsg" role="status"></div>
     <div class="id-opts">

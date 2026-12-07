@@ -44,15 +44,22 @@ class StoreTests(Base):
     def test_first_state_is_defaults_and_reading_writes_nothing(self):
         v = self.prefs.view()
         self.assertEqual([r["key"] for r in v["rows"]], ["explain", "translate", "tutor", "tutor_verify", "ideas", "read", "read_check"])
-        self.assertTrue(all(r["model"] is None and r["effort"] is None for r in v["rows"]))
+        self.assertTrue(all(r["engine"] is None and r["model"] is None and r["effort"] is None for r in v["rows"]))
         rows = {r["key"]: r for r in v["rows"]}
-        self.assertEqual(rows["tutor_verify"]["default"], {"model": self.settings.tutor_codex_model, "effort": self.settings.tutor_codex_effort})
-        self.assertEqual(rows["explain"]["default"]["effort"], None)                       # Claude 강도는 넘기지 않는 것이 기본
-        self.assertEqual((rows["read_check"]["engine"], rows["read"]["engine"]), ("codex", "claude"))
-        self.assertIn("fable", rows["explain"]["models"])
-        self.assertNotIn("fable", rows["tutor"]["models"])
+        self.assertEqual(rows["tutor_verify"]["engines"]["codex"]["default"], {"model": self.settings.tutor_codex_model, "effort": self.settings.tutor_codex_effort})
+        self.assertEqual(rows["explain"]["engines"]["claude"]["default"]["effort"], None)  # Claude 강도는 넘기지 않는 것이 기본
+        self.assertEqual(rows["tutor"]["engines"]["codex"]["default"]["effort"], mp.CODEX_EFFORT_INTERACTIVE)   # 대화형 줄의 Codex는 medium
+        self.assertEqual((rows["read_check"]["default_engine"], rows["read"]["default_engine"]), ("codex", "claude"))
+        self.assertIn("fable", rows["explain"]["engines"]["claude"]["models"])
+        self.assertNotIn("fable", rows["tutor"]["engines"]["claude"]["models"])
+        self.assertEqual((rows["read_check"]["engines"]["claude"]["models"], rows["read_check"]["engines"]["claude"]["efforts"]),
+                         (["opus", "sonnet", "haiku"], ["low", "medium", "high", "xhigh"]))    # Codex 검토 M2: 검증 줄에 fable·max 없음
+        self.assertEqual(rows["tutor"]["engines"]["codex"]["models"], list(paper_models.CODEX))
+        self.assertEqual(rows["ideas"]["cap"]["codex"].split("(")[0], mp.NO_COST)                  # Codex 카드: 비용 미확인 · 호출 수 상한만
+        self.assertIn("$1", rows["tutor_verify"]["cap"]["claude"])
+        self.assertEqual(v["pairs"], [["tutor", "tutor_verify"], ["read", "read_check"]])
         self.assertEqual((v["warnings"], v["broken"]), ([], None))
-        self.assertEqual(self.prefs.pick("ideas"), (self.settings.ideas_model, None, {"model": "default", "effort": "default"}))
+        self.assertEqual(self.prefs.pick("ideas"), ("claude", self.settings.ideas_model, None, {"engine": "default", "model": "default", "effort": "default"}))
         self.assertFalse(self.file.parent.exists())
 
     def test_save_permissions_and_values(self):
@@ -65,12 +72,14 @@ class StoreTests(Base):
         helpers.assert_mode(self, self.file, 0o600)
         helpers.assert_mode(self, self.file.parent, 0o700)
         self.assertEqual({p.name for p in self.file.parent.iterdir()}, {"models.json", "write.lock"})
-        self.assertEqual(self.prefs.pick("tutor_verify"), ("gpt-6-luna", "low", {"model": "page", "effort": "page"}))
+        self.assertEqual(self.prefs.pick("tutor_verify"), ("codex", "gpt-6-luna", "low", {"engine": "default", "model": "page", "effort": "page"}))
         self.prefs.save({"features": {}})                                                 # 모두 기본값 따름
-        self.assertEqual(self.prefs.pick("tutor")[:2], (self.settings.tutor_model, None))
+        self.assertEqual(self.prefs.pick("tutor")[:3], ("claude", self.settings.tutor_model, None))
 
     def test_out_of_list_and_unknown_fields_are_400_and_nothing_is_written(self):
         for body in ({"features": {"tutor": {"model": "fable"}}}, {"features": {"ideas": {"effort": "max"}}},
+                     {"features": {"read": {"engine": "codex"}, "read_check": {"engine": "claude", "model": "fable"}}},
+                     {"features": {"read": {"engine": "codex"}, "read_check": {"engine": "claude", "effort": "max"}}},
                      {"features": {"read_check": {"effort": "ultra"}}}, {"features": {"tutor_verify": {"model": "opus"}}},
                      {"features": {"explain": {"model": "opus", "engine": "codex"}}}, {"features": {"assistant": {"model": "opus"}}},
                      {"features": []}, {"features": {"explain": "opus"}}, {}, {"features": {}, "extra": 1}):
@@ -86,7 +95,7 @@ class StoreTests(Base):
                 v = self.prefs.view()
                 self.assertTrue(v["broken"])
                 self.assertIn("기본값", v["warnings"][0])
-                m, e, src = ModelPrefs(self.settings).pick("tutor")
+                _, m, e, src = ModelPrefs(self.settings).pick("tutor")
                 self.assertEqual((m, e, src["model"], src["effort"]), (self.settings.tutor_model, None, "default", "default"))
                 self.assertEqual(len(src["warnings"]), 1)
                 self.assertIn("기본값", src["warnings"][0])                                # 개수가 아니라 화면에 보일 문장
@@ -103,10 +112,10 @@ class StoreTests(Base):
         put(self.settings, CHOICE)
         with mock.patch.object(paper_models, "read", wraps=paper_models.read) as rd:
             pm = ModelPrefs(self.settings)
-            self.assertEqual((pm.pick("tutor")[0], pm.pick("tutor_verify")[0]), ("haiku", "gpt-6-luna"))
+            self.assertEqual((pm.pick("tutor")[1], pm.pick("tutor_verify")[1]), ("haiku", "gpt-6-luna"))
             self.assertEqual(rd.call_count, 1)                                             # 세션의 튜터·검증 값이 같은 판에서 온다
             pm.save({"features": {"tutor": {"model": "sonnet", "effort": None}}})
-            self.assertEqual(pm.pick("tutor")[0], "sonnet")                                 # 저장한 뒤에는 다시 읽는다
+            self.assertEqual(pm.pick("tutor")[1], "sonnet")                                 # 저장한 뒤에는 다시 읽는다
         import paper_paths
         from app.config import default_settings
         self.assertEqual(ModelPrefs(default_settings()).file, paper_paths.MODEL_PREFS)       # 실제 서버(data_dir 그대로)는 paper_run·doctor와 같은 파일
@@ -116,9 +125,9 @@ class StoreTests(Base):
         v = self.prefs.view()
         self.assertIsNone(v["broken"])
         self.assertEqual(len(v["warnings"]), 1)
-        self.assertEqual(self.prefs.pick("tutor"), (self.settings.tutor_model, "high",
-                                                    {"model": "default", "effort": "page", "warnings": ["tutor.model: 목록 밖 값이라 기본값을 씀"]}))
-        self.assertEqual(self.prefs.pick("ideas"), ("haiku", None, {"model": "page", "effort": "default"}))   # 다른 줄의 경고는 이 줄 결과에 붙이지 않는다
+        self.assertEqual(self.prefs.pick("tutor"), ("claude", self.settings.tutor_model, "high",
+                                                    {"engine": "default", "model": "default", "effort": "page", "warnings": ["tutor.model: 목록 밖 값이라 기본값을 씀"]}))
+        self.assertEqual(self.prefs.pick("ideas"), ("claude", "haiku", None, {"engine": "default", "model": "page", "effort": "default"}))   # 다른 줄의 경고는 이 줄 결과에 붙이지 않는다
         self.prefs.save({"features": CHOICE})                                              # 목록 밖 줄은 저장으로 고칠 수 있다(깨진 파일이 아님)
 
     def test_links_and_special_files_are_refused(self):
@@ -130,7 +139,7 @@ class StoreTests(Base):
                      *([lambda: os.mkfifo(self.file)] if hasattr(os, "mkfifo") else [])):
             make()
             with self.subTest(kind=stat.filemode(self.file.lstat().st_mode)):
-                self.assertEqual(ModelPrefs(self.settings).pick("ideas")[2]["model"], "default")        # 링크 너머 값을 쓰지 않는다
+                self.assertEqual(ModelPrefs(self.settings).pick("ideas")[3]["model"], "default")        # 링크 너머 값을 쓰지 않는다
                 with self.assertRaises(JobError):
                     self.prefs.save({"features": {"ideas": {"model": "haiku"}}})
                 self.assertEqual(outside.read_bytes(), want)
@@ -311,12 +320,13 @@ class IdeasWiring(test_ideas.Base):
         req = self.calls()[0]["req"]
         self.assertEqual(req["model"], self.settings.ideas_model)
         self.assertNotIn("effort", req)                                                   # 기본값이면 지금과 같은 요청
-        self.assertEqual((rec["model"], rec["effort"], rec["model_source"]), (self.settings.ideas_model, None, {"model": "default", "effort": "default"}))
+        self.assertEqual((rec["model"], rec["effort"], rec["model_source"]), (self.settings.ideas_model, None, {"engine": "default", "model": "default", "effort": "default"}))
+        self.assertNotIn("engine", req)                                                   # 기본 엔진이면 엔진 칸도 없다
         put(self.settings, CHOICE)
         rec = self.start_wait((test_ideas.CK,))
         req = self.calls()[1]["req"]
         self.assertEqual((req["model"], req["effort"]), ("sonnet", "low"))
-        self.assertEqual((rec["model"], rec["effort"], rec["model_source"]), ("sonnet", "low", {"model": "page", "effort": "page"}))
+        self.assertEqual((rec["model"], rec["effort"], rec["model_source"]), ("sonnet", "low", {"engine": "default", "model": "page", "effort": "page"}))
         self.assertEqual(self.runner.limits()["model"], "sonnet")
 
 
@@ -360,7 +370,7 @@ class TutorWiring(test_tutor.Base):
         self.to_explain()
         self.assertEqual((self.calls("map")[0]["req"]["model"], self.calls("map")[0]["req"]["effort"]), ("haiku", "high"))
         s = self.session()
-        self.assertEqual((s["model"], s["effort"], s["verify"]), ("haiku", "high", {"model": "gpt-6-luna", "effort": "low"}))
+        self.assertEqual((s["engine"], s["model"], s["effort"], s["verify"]), ("claude", "haiku", "high", {"engine": "codex", "model": "gpt-6-luna", "effort": "low"}))
         self.assertEqual(self.runner.state(test_tutor.CK)["limits"]["model"], "haiku")
         put(self.settings, {"tutor": {"model": "opus", "effort": "low"}, "tutor_verify": {"model": "gpt-6.2-astra", "effort": "xhigh"}})
         self.to_questions_from_explain()
@@ -431,6 +441,225 @@ class JobsWiring(test_jobs.JobTestBase):
         self.assertEqual(job["model_warnings"], ["explain.model: 목록 밖 값이라 기본값을 씀"])
         self.assertTrue(self.done(m, job["id"]))
         self.assertEqual(m.get(job["id"])["model_warnings"], ["explain.model: 목록 밖 값이라 기본값을 씀", "다른 경고"])   # 겹치면 하나
+
+
+BOTH = {"claude": True, "codex": True}
+SWAP_TUTOR = {"tutor": {"engine": "codex", "model": None, "effort": None}, "tutor_verify": {"engine": "claude", "model": "sonnet", "effort": None}}
+
+
+class EngineSaveTests(Base):
+    """#102: 줄마다 엔진 → 모델 → 강도, 작성자·검증자 짝이 같은 엔진이면 저장 400, 실행 파일이 없는 엔진은 400, 판 1 파일 위에 저장하면 판 2."""
+
+    def setUp(self):
+        super().setUp()
+        self.prefs = ModelPrefs(self.settings)
+        self.file = self.env.data / "settings" / "models.json"
+
+    def save(self, features):
+        with mock.patch.object(mp, "installed", return_value=BOTH):
+            return self.prefs.save({"features": features})
+
+    def test_engine_is_saved_and_lists_follow_the_engine(self):
+        v = self.save(SWAP_TUTOR | {"explain": {"engine": "codex", "model": "gpt-6.2-astra", "effort": "xhigh"}})
+        rows = {r["key"]: r for r in v["rows"]}
+        self.assertEqual((rows["tutor"]["engine"], rows["tutor_verify"]["engine"], rows["explain"]["model"]), ("codex", "claude", "gpt-6.2-astra"))
+        d = json.loads(self.file.read_text("utf-8"))
+        self.assertEqual(d["features"]["tutor"], {"engine": "codex", "model": None, "effort": None})
+        self.assertEqual(self.prefs.pick("tutor"), ("codex", self.settings.tutor_codex_model, mp.CODEX_EFFORT_INTERACTIVE,
+                                                    {"engine": "page", "model": "default", "effort": "default"}))
+        self.assertEqual(self.prefs.pick("tutor_verify")[:3], ("claude", "sonnet", None))
+        self.assertEqual(self.prefs.request("tutor")[0], {"engine": "codex", "model": self.settings.tutor_codex_model, "effort": "medium"})
+        self.assertEqual(self.prefs.request("tutor_verify")[0], {"engine": "claude", "model": "sonnet"})   # 기본 엔진(Codex)과 다르면 엔진 칸
+
+    def test_same_engine_pairs_are_400_and_nothing_is_written(self):
+        for body in ({"tutor": {"engine": "codex"}},                                       # 검증은 기본값(Codex)
+                     {"tutor_verify": {"engine": "claude"}},                                # 튜터는 기본값(Claude)
+                     {"read_check": {"engine": "claude", "model": "opus"}},
+                     {"read": {"engine": "codex"}, "read_check": {"engine": "codex", "model": "gpt-6-luna"}}):
+            with self.subTest(body=body), self.assertRaises(JobError) as cm:
+                self.save(body)
+            self.assertEqual(cm.exception.status, 400)
+            self.assertIn("같은 엔진", str(cm.exception))
+            self.assertRegex(str(cm.exception), r"튜터·튜터 표본 검증|독해 작성·독해 검증")       # 두 줄 이름이 다 보인다
+        self.assertFalse(self.file.exists())
+
+    def test_out_of_list_per_engine_is_400(self):
+        for body in ({"tutor": {"engine": "codex", "model": "opus"}}, {"tutor_verify": {"engine": "claude", "model": "gpt-6-luna"}},
+                     {"explain": {"engine": "codex", "effort": "max"}}, {"explain": {"engine": "codex", "model": "fable"}},
+                     {"explain": {"engine": "gemini"}}, {"explain": {"engine": ["codex"]}}, {"explain": {"engine": "Codex"}}):
+            with self.subTest(body=body), self.assertRaises(JobError) as cm:
+                self.save(body)
+            self.assertEqual(cm.exception.status, 400)
+        self.assertFalse(self.file.exists())
+
+    def test_engine_without_executable_is_400(self):
+        with mock.patch.object(mp.shutil, "which", side_effect=lambda c: None if "codex" in c else "/bin/" + c):
+            self.assertEqual(mp.installed(), {"claude": True, "codex": False})
+            with self.assertRaises(JobError) as cm:
+                self.prefs.save({"features": {"explain": {"engine": "codex"}}})
+            self.assertEqual(cm.exception.status, 400)
+            self.assertIn("codex 실행 파일", str(cm.exception))
+            self.assertFalse(self.file.exists())
+            self.prefs.save({"features": {"ideas": {"model": "haiku"}}})                     # 엔진을 고르지 않은 저장은 된다
+            self.assertFalse(self.prefs.view()["installed"]["codex"])
+
+    def test_v1_file_is_read_without_engines_and_saved_as_v2(self):
+        put(self.settings, json.dumps({"format": "paper-model-settings/1", "features": {"explain": {"engine": "codex", "model": "sonnet"}}}).encode())
+        self.assertEqual(self.prefs.pick("explain")[:2], ("claude", "sonnet"))               # 판 1의 엔진 칸은 읽지 않는다
+        self.save({"ideas": {"model": "haiku"}})
+        self.assertEqual(json.loads(self.file.read_text("utf-8"))["format"], paper_models.FORMAT)
+
+    def test_hand_edited_bad_engine_falls_back_with_a_warning(self):
+        put(self.settings, {"explain": {"engine": "gemini", "model": "sonnet"}, "ideas": {"engine": "codex", "model": "opus"}})
+        e, m, _, src = ModelPrefs(self.settings).pick("explain")
+        self.assertEqual((e, m), ("claude", "sonnet"))
+        self.assertEqual(src["warnings"], ["explain.engine: 목록 밖 값이라 기본값을 씀"])
+        self.assertEqual(ModelPrefs(self.settings).pick("ideas")[:2], ("codex", paper_models_codex_default()))   # 모델은 그 엔진 목록 밖
+
+    def test_api_save_400_names_both_rows(self):
+        c = create_app(self.settings, None).test_client()
+        with mock.patch.object(mp, "installed", return_value=BOTH):
+            r = c.post("/api/settings/models", base_url=BASE, json={"features": {"tutor": {"engine": "codex"}}}, headers={"X-Paper-Workspace": "1", "Origin": BASE})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("튜터·튜터 표본 검증", r.get_json()["error"])
+        self.assertFalse(self.file.exists())
+
+
+def paper_models_codex_default():
+    from app.config import SETTINGS
+    return SETTINGS["codex_model"]
+
+
+class TutorEngineWiring(test_tutor.Base):
+    """#102: 튜터 엔진은 세션을 시작할 때 고정, 짝이 같은 엔진이면 시작·검증을 예약 전에 400, 표본 검증 하루 1회는 op로 센다."""
+
+    def answer_all(self):
+        for c in ("c1", "c2"):
+            self.do(self.runner.explain, c, test_tutor.E1)
+        self.do(self.runner.make_questions)
+        for n, m in ((1, "SCORE9"), (2, "SCORE7"), (3, "SCORE6"), (4, "SCORE10")):
+            self.do(self.runner.answer, n, f"{n}번 답", mode=m)
+
+    def test_codex_tutor_and_claude_verify(self):
+        put(self.settings, SWAP_TUTOR)
+        self.to_explain()
+        s = self.session()
+        self.assertEqual((s["engine"], s["model"], s["effort"], s["verify"]),
+                         ("codex", self.settings.tutor_codex_model, "medium", {"engine": "claude", "model": "sonnet", "effort": None}))
+        req = self.calls("map")[0]["req"]
+        self.assertEqual((req["engine"], req["model"], req["effort"]), ("codex", self.settings.tutor_codex_model, "medium"))
+        self.answer_all()
+        self.assertTrue(all(c["req"].get("engine") == "codex" for c in self.calls() if c["req"]["op"] != "verify"))
+        u = self.runner.store.usage(test_tutor.CK)
+        self.assertGreater(u["codex_today"], 1)                                              # 튜터 호출도 Codex
+        self.assertEqual(u["verify_today"], 0)
+        self.do(self.runner.verify, mode="OK")                                               # Codex 튜터 호출이 있어도 검증 1회는 된다
+        req = self.calls("verify")[0]["req"]
+        self.assertEqual((req["engine"], req["model"], req["author_engine"]), ("claude", "sonnet", "codex"))
+        self.assertNotIn("effort", req)                                                      # Claude 강도 '기본값 따름'은 넘기지 않음
+        rec = self.runner.store.usage_items()[0]
+        self.assertTrue(any(i.get("op") == "verify" and i.get("engine") == "claude" for i in rec))
+        st = self.runner.state(test_tutor.CK)
+        self.assertEqual((st["limits"]["engine"], st["limits"]["verify_engine"], st["limits"]["pair_problem"]), ("codex", "claude", None))
+        self.assertEqual(st["limits"]["verify_budget_usd"], 1.0)                             # paper_run TUTOR_OPS["verify"]["budget_usd"]와 같은 값
+        self.assertEqual(st["session"]["verifications"][0]["engine"], "claude")
+        self.assert_error(429, self.runner.verify, test_tutor.CK, text="하루 1회")
+        put(self.settings, {})                                                               # 세션 중에 바꿔도 그 세션은 처음 엔진
+        self.runner.restart(test_tutor.CK)
+        self.do(self.runner.start, "present", mode="OK")
+        self.assertNotIn("engine", self.calls("map")[-1]["req"])                             # 새 세션은 기본(Claude) = 지금과 같은 요청
+
+    def test_codex_after_claude_dollars_on_the_same_day(self):
+        """Codex 검토 M6: 같은 날 Claude로 달러 임계값에 이른 뒤 Codex로 바꾸면, 호출 수가 한도 아래인 동안 Codex 호출은 된다.
+        달러 임계값은 이번에 예약할 엔진이 Claude일 때만 보고, 호출 수 상한은 두 엔진 모두 그대로다."""
+        self.to_explain()                                                                    # Claude $0.1
+        self.swap(tutor_daily_cost_usd=0.1, tutor_paper_cost_usd=0.1)
+        self.assert_error(429, self.runner.explain, test_tutor.CK, "c1", test_tutor.E1, text="확인된")   # Claude는 달러에 막힌다
+        put(self.settings, SWAP_TUTOR)
+        self.runner.restart(test_tutor.CK)
+        self.do(self.runner.start, "present", mode="OK")                                     # Codex 튜터는 달러를 보지 않는다
+        self.do(self.runner.explain, "c1", test_tutor.E1)
+        self.assertEqual([c["req"].get("engine") for c in self.calls()], [None, "codex", "codex"])
+        u = self.runner.store.usage(test_tutor.CK)
+        self.assertGreaterEqual(u["cost_usd"], 0.1)
+        self.swap(tutor_daily_cost_usd=0.1, tutor_paper_cost_usd=0.1, tutor_daily_calls=u["calls"])
+        self.assert_error(429, self.runner.explain, test_tutor.CK, "c2", test_tutor.E1, text=f"{u['calls']}회")   # 호출 수 상한은 Codex에도
+        self.assertEqual(len(self.calls()), 3)
+
+    def test_same_engine_is_refused_before_any_call(self):
+        put(self.settings, {"tutor": {"engine": "codex"}})                                  # 손으로 고친 파일(저장 화면은 막는다)
+        st = self.runner.state(test_tutor.CK)
+        self.assertIn("같은 엔진", st["limits"]["pair_problem"])
+        self.assert_error(400, self.runner.start, test_tutor.CK, "present", text="같은 엔진")
+        self.assertEqual((self.calls(), self.runner.store.usage(test_tutor.CK)["calls"]), ([], 0))   # 예약·호출 없음
+        self.assertIsNone(self.session())
+
+    def test_old_session_verify_without_engine_is_codex_and_checked(self):
+        self.to_explain()
+        s = self.session()
+        s.pop("engine")
+        s["verify"] = {"model": "gpt-6-luna", "effort": "low"}                               # #94 세션(엔진 칸 없음)
+        self.runner.store.save_session(s)
+        self.answer_all()
+        self.do(self.runner.verify, mode="OK")
+        req = self.calls("verify")[0]["req"]
+        self.assertEqual((req["model"], req["effort"]), ("gpt-6-luna", "low"))
+        self.assertNotIn("engine", req)
+        self.assertNotIn("author_engine", req)                                               # 지금과 같은 요청
+
+    def test_session_with_same_engines_cannot_verify(self):
+        self.to_explain()
+        s = self.session()
+        s["verify"] = {"engine": "claude", "model": "sonnet", "effort": None}                # 손으로 고친 세션
+        self.runner.store.save_session(s)
+        self.answer_all()
+        n = len(self.calls())
+        self.assert_error(400, self.runner.verify, test_tutor.CK, text="같은 엔진")
+        self.assertEqual((len(self.calls()), self.runner.store.usage(test_tutor.CK)["verify_today"]), (n, 0))
+
+
+class IdeasEngineWiring(test_ideas.Base):
+    def test_codex_ideas_request_and_record(self):
+        with mock.patch.object(mp, "installed", return_value=BOTH):
+            ModelPrefs(self.settings).save({"features": {"ideas": {"engine": "codex", "model": None, "effort": None}}})
+        rec = self.start_wait((test_ideas.CK,))
+        req = self.calls()[0]["req"]
+        self.assertEqual((req["engine"], req["model"], req["effort"]), ("codex", paper_models_codex_default(), mp.CODEX_EFFORT_INTERACTIVE))
+        self.assertEqual((rec["engine"], self.runner.limits()["engine"]), ("codex", "codex"))
+
+    def test_codex_after_claude_dollars_on_the_same_day(self):
+        """Codex 검토 M6: Claude 아이디어로 하루 달러 임계값에 이른 뒤 Codex로 바꾸면 호출 수 한도 아래에서는 된다."""
+        self.start_wait((test_ideas.CK,))                                                   # Claude $0.5
+        self.runner.shutdown()
+        r = self.make_runner(ideas_daily_cost_usd=0.5)
+        with self.assertRaises(JobError) as cm:
+            r.start([test_ideas.CK])
+        self.assertIn("확인된 비용", str(cm.exception))
+        with mock.patch.object(mp, "installed", return_value=BOTH):
+            ModelPrefs(self.settings).save({"features": {"ideas": {"engine": "codex", "model": None, "effort": None}}})
+        rec = self.start_wait((test_ideas.CK,), runner=r)
+        self.assertEqual((rec["engine"], self.calls()[-1]["req"]["engine"]), ("codex", "codex"))
+        r.shutdown()
+        r = self.make_runner(ideas_daily_cost_usd=0.5, ideas_daily_calls=2)
+        with self.assertRaises(JobError) as cm:                                              # 호출 수 상한은 Codex에도
+            r.start([test_ideas.CK])
+        self.assertEqual(cm.exception.status, 429)
+        self.assertIn("2회", str(cm.exception))
+        self.assertEqual(len(self.calls()), 2)
+
+
+class JobsEngineWiring(test_jobs.JobTestBase):
+    def test_codex_engine_is_passed_only_when_chosen(self):
+        put(self.s, {"explain": {"engine": "codex"}, "translate": {"engine": "codex", "model": "gpt-6-luna", "effort": "high"}})
+        m = self.manager(lambda cmd: {}, start_worker=False)
+        job, tr = m.submit_citekey("alpha2025x"), m.submit_translate("beta2024y")
+        self.assertEqual(m.command(job)[2:], ["explain", "--engine", "codex", "--model-source", "page", "--", "alpha2025x"])
+        self.assertEqual(m.command(tr)[2:], ["translate", "--engine", "codex", "--codex-model", "gpt-6-luna", "--codex-effort", "high",
+                                             "--model-source", "page", "--", "beta2024y"])
+        put(self.s, {"explain": {"engine": "claude", "model": "sonnet"}})                     # Claude를 골라도 엔진을 고정한다(줄에 넣은 뒤 바꿔도 그대로)
+        job = m.submit_citekey("gamma2026z")
+        put(self.s, {"explain": {"engine": "codex"}})
+        self.assertEqual(m.command(job)[2:], ["explain", "--engine", "claude", "--claude-model", "sonnet", "--model-source", "page", "--", "gamma2026z"])
 
 
 class StaticTests(unittest.TestCase):
