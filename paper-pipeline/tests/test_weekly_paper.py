@@ -2,6 +2,7 @@
 논문·연결 요소·Notion ID는 지어낸 것이다."""
 import contextlib
 import datetime
+import importlib.util
 import io
 import json
 import os
@@ -882,6 +883,98 @@ class TestReviewFixes2(Base):
             self.assertEqual(gate.decide({"tool_input": {"command": c}, "permission_mode": "bypassPermissions"})[0], "block", c)
         self.assertEqual(gate.decide({"tool_input": {"command": "cat x"}, "permission_mode": "default"})[0], "allow")
         self.assertEqual(gate.decide({"tool_input": {"command": "cat x"}})[0], "allow")           # 모드를 모르면 대화 세션으로 본다
+
+
+class TestBashGateVenv(unittest.TestCase):
+    """bash_gate가 허용하는 Python은 설치 폴더 맨 위 .venv/bin/python 하나(글자 그대로, 셸이 한 낱말로 읽는 shlex.quote 꼴).
+    옛 가상환경(~/.venvs/paper-pipeline)·다른 Python·저장소 밖·`..`·링크로 돌아 친 경로는 같은 파일을 가리켜도 막는다."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def load(self, repo):
+        """bash_gate.py를 repo/paper-pipeline/scripts/에 복사해 불러온다(ROOT·PY가 그 자리에서 계산된다)."""
+        dst = repo / "paper-pipeline" / "scripts" / "bash_gate.py"
+        dst.parent.mkdir(parents=True)
+        shutil.copyfile(Path(wp.__file__).resolve().parent / "bash_gate.py", dst)
+        spec = importlib.util.spec_from_file_location("bash_gate_copy", dst)
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        return gate
+
+    @staticmethod
+    def verdict(gate, cmd):
+        return gate.decide({"tool_input": {"command": cmd}, "permission_mode": "bypassPermissions"})[0]
+
+    def test_allows_the_repo_venv_python_only(self):
+        gate = self.load(self.tmp / "repo")
+        root, py = gate.ROOT, gate.PY
+        self.assertEqual(py, root.parent / ".venv" / "bin" / "python")                          # 설치 폴더 = paper-pipeline의 위
+        self.assertEqual(root, (self.tmp / "repo" / "paper-pipeline").resolve())
+        allow = [f"{py} scripts/weekly_paper.py guide", f"{py} scripts/weekly_paper.py prepare",     # 주간 자동화 프롬프트의 명령
+                 f"{py} {root}/scripts/weekly_paper.py status", f"cd {root} && {py} scripts/weekly_paper.py precheck prepare",
+                 f"cd {root}/ && {py} scripts/weekly_paper.py precheck guide", f"{py} scripts/weekly_paper.py guide --today 2026-12-14"]
+        old = Path.home() / ".venvs" / "paper-pipeline" / "bin" / "python"
+        link = self.tmp / "링크"
+        link.symlink_to(root.parent, target_is_directory=True)
+        venv = root.parent / ".venv"
+        block = [f"{old} scripts/weekly_paper.py guide", "~/.venvs/paper-pipeline/bin/python scripts/weekly_paper.py guide",   # 옛 가상환경(전환 B 뒤 거절)
+                 "$HOME/.venvs/paper-pipeline/bin/python scripts/weekly_paper.py guide",
+                 f"{self.tmp / 'other' / '.venv' / 'bin' / 'python'} scripts/weekly_paper.py guide",                      # 저장소 밖 .venv
+                 f"{root / '.venv' / 'bin' / 'python'} scripts/weekly_paper.py guide",                                      # paper-pipeline 안 .venv
+                 f"{root.parent.parent / '.venv' / 'bin' / 'python'} scripts/weekly_paper.py guide",                        # 설치 폴더의 위
+                 f"{root}/../.venv/bin/python scripts/weekly_paper.py guide", f"{venv}/../.venv/bin/python scripts/weekly_paper.py guide",  # `..`
+                 "../.venv/bin/python scripts/weekly_paper.py guide", ".venv/bin/python scripts/weekly_paper.py guide",    # 상대 경로
+                 f"{link}/.venv/bin/python scripts/weekly_paper.py guide", f"cd {link}/paper-pipeline && {py} scripts/weekly_paper.py guide",  # 링크로 돌아 친 경로
+                 f"{root.parent}/.VENV/bin/python scripts/weekly_paper.py guide",                                           # 대소문자만 다름
+                 "python3 scripts/weekly_paper.py guide", "/usr/bin/python3 scripts/weekly_paper.py guide", "python scripts/weekly_paper.py guide",
+                 f"{venv}/bin/python3 scripts/weekly_paper.py guide", f"{venv}/bin/python3.14 scripts/weekly_paper.py guide",  # 같은 venv의 다른 이름
+                 f"'{py}' scripts/weekly_paper.py guide", f'"{py}" scripts/weekly_paper.py guide',                          # 안전한 경로는 따옴표 없는 꼴만
+                 f"{py} -c 'import os' scripts/weekly_paper.py guide", f"{py} -I scripts/weekly_paper.py guide",
+                 f"{py} scripts/weekly_paper.py guide && {old} -c 1", f"{py} scripts/paper_run.py read x"]
+        for c in allow:
+            self.assertEqual(self.verdict(gate, c), "allow", c)
+        for c in block:
+            self.assertEqual(self.verdict(gate, c), "block", c)
+
+    def test_repo_path_with_space_and_quote(self):
+        """설치 폴더 경로에 공백·따옴표·한글이 있으면 shlex.quote 꼴만 받는다. 따옴표 없이 치면 셸이 경로를 나눠 다른 파일을 실행하므로 막는다."""
+        gate = self.load(self.tmp / "내 저장소's dir")
+        root, py = gate.ROOT, gate.PY
+        qr, qp = shlex.quote(str(root)), shlex.quote(str(py))
+        self.assertNotEqual(qp, str(py))
+        for c in (f"{qp} scripts/weekly_paper.py guide", f"{qp} scripts/weekly_paper.py prepare", f"{qp} {qr}/scripts/weekly_paper.py status",
+                  f"cd {qr} && {qp} scripts/weekly_paper.py precheck guide"):
+            self.assertEqual(self.verdict(gate, c), "allow", c)
+        for c in (f"{py} scripts/weekly_paper.py guide", f'"{py}" scripts/weekly_paper.py guide', f"cd {root} && {qp} scripts/weekly_paper.py guide",
+                  f"{qp} {root}/scripts/weekly_paper.py guide", f"{qp} scripts/weekly_paper.py guide; ls"):
+            self.assertEqual(self.verdict(gate, c), "block", c)
+        self.assertEqual(shlex.split(f"{qp} scripts/weekly_paper.py guide")[0], str(py))           # 받는 꼴은 셸이 한 낱말(그 Python)로 읽는다
+
+    def test_newline_cannot_chain_a_command(self):
+        """셸은 줄바꿈을 명령 구분으로 읽는다. 허용 규칙 어디에도 줄바꿈(\\n·\\r)으로 다른 명령을 붙일 수 없다(ls·date 규칙에 있던 구멍)."""
+        gate = self.load(self.tmp / "repo")
+        root, py = gate.ROOT, gate.PY
+        for c in ("ls x\nrm -rf zz", "ls -la\nid", "ls x\r\nid", "ls x\rid", "date -u\ntouch zz", "date +%F\n\nid",
+                  f"{py} scripts/weekly_paper.py guide\nid", f"cd {root} && {py} scripts/weekly_paper.py prepare\nls x",
+                  f"{py} scripts/weekly_paper.py status\r\nid", f"{py} scripts/weekly_paper.py guide --today 2026-12-14\nid"):
+            self.assertEqual(self.verdict(gate, c), "block", repr(c))
+        for c in ("ls -la", "ls", "date", "date +%Y-%m-%d", f"{py} scripts/weekly_paper.py guide\n"):       # 끝의 줄바꿈은 strip으로 없어진다
+            self.assertEqual(self.verdict(gate, c), "allow", repr(c))
+
+    def test_ls_date_take_no_shell_expansion(self):
+        """ls·date는 셸 확장이 없는 글자만 받는다. zsh 글롭 한정자 `*(e:…:)`·`(+cmd)`는 ls가 돌기 전에 셸이 명령을 실행한다(금지 문자 없이).
+        받는 꼴: date, date +%Y-%m-%d, ls [옵션·경로(영문·숫자·. _ / -)]. 무인 세션 기록에 ls·date를 쓴 적이 없어 한글 경로는 받지 않는다."""
+        gate = self.load(self.tmp / "repo")
+        for c in ("ls", "ls -la", "ls -1 scripts", "ls scripts/weekly_paper.py", "ls ../paper-workspace", "ls /tmp", "ls --help",
+                  "date", "date +%Y-%m-%d"):
+            self.assertEqual(self.verdict(gate, c), "allow", c)
+        for c in ("ls *(e:'touch marker':)", 'ls *(e:"touch marker":)', "ls x(e:id:)", "ls **(+cmd)", "ls *(+cmd)", "ls =ls", "ls ~", "ls ~/x",
+                  "ls ^x", "ls x~y", "ls {a,b}", "ls [ab]", "ls ?", "ls *", "ls x*", "ls !x", "ls 'x'", 'ls "x"', "ls x#", "ls %1", "ls @(x)",
+                  "ls x=y", "ls x,y", "ls x:y", "ls x+y", "ls \\x", "ls $HOME", "ls x\ty", "ls  x", "ls 논문", "ls(x)",
+                  "date +%F", "date -u", "date -s 0101", "date -r /tmp", "date -f x", "date '+%Y-%m-%d'", "date +%Y-%m-%d x", "date =ls", "date *(e:id:)"):
+            self.assertEqual(self.verdict(gate, c), "block", c)
 
 
 class TestOptionalFeature(Base):

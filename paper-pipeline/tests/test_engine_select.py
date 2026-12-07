@@ -32,7 +32,7 @@ def codex_cli(reply, seen):
     def fake(argv, cwd, stdin_text, log_path, timeout, max_out, max_err):
         seen.append({"argv": list(argv), "prompt": stdin_text, "max_err": max_err, "cwd": cwd})
         prompt = re.sub(r"\n\n<<<프롬프트 끝 [0-9a-f]+>>>\n$", "", stdin_text)
-        Path(argv[argv.index("-o") + 1]).write_text(reply(prompt), encoding="utf-8")
+        Path(argv[argv.index("-o") + 1]).write_bytes(reply(prompt).encode("utf-8"))      # 텍스트 모드면 Windows에서 \n이 \r\n이 된다
         ran = "".join(f"exec\n{c} in {cwd}\n" for c in getattr(fake, "commands", ()))
         return 0, "", f"model: {argv[argv.index('-m') + 1]}\nsandbox: read-only\nuser\n{stdin_text}\n{ran}codex\n…\ntokens used\n1,234\n"
     return fake
@@ -46,6 +46,21 @@ BASE_TEMPLATES = {
     "spin-recheck.md": "0b767fbd91199ecae6b6fe99e80dec4dadc57c509bdc8ecefd0bc6d4318254a6",
     "verifier.md": "246cde6072a7cf0eb634dee0671e892eb18c33faf6d004d9bd57b79bca10eb82",
 }
+# 07be1ec의 STAGE1_WINDOWS_NOTE(Windows 1단계 stdin 끝에 붙던 절, 98afcb1부터) 글자의 SHA-256
+STAGE1_WINDOWS_NOTE_SHA = "4412ab21e74157644606480aa041153a9decfe79e711c68cd40a7d94e4c0b3dc"
+
+
+class WindowsView:
+    """paper_run이 보는 플랫폼만 Windows로(paper_os 자체 동작은 진짜 그대로). Windows CI에서만 드러나던 분기를 macOS·Linux에서도 본다(#102)."""
+    IS_WINDOWS, real = True, pr.paper_os
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+
+def platforms():
+    """(이름, 패치): 이 컴퓨터 그대로 + paper_run만 Windows로 본 것."""
+    return (("this-os", contextlib.nullcontext()), ("windows-view", mock.patch.object(pr, "paper_os", WindowsView())))
 
 
 class DefaultPromptBytes(unittest.TestCase):
@@ -64,6 +79,16 @@ class DefaultPromptBytes(unittest.TestCase):
                 self.assertEqual(pr.sha(pr.PROMPTS / name), digest)
 
     def test_default_read_stdin_is_template_bytes(self):
+        self.check_default_stdins(pr.paper_os.IS_WINDOWS)
+
+    def test_default_read_stdin_on_windows_adds_only_the_07be1ec_stage1_note(self):
+        """Windows 1단계는 07be1ec 때처럼 템플릿 + 같은 Windows 절, 2단계는 템플릿 그대로(#102 Windows CI)."""
+        self.assertEqual(pr.sha_text(pr.STAGE1_WINDOWS_NOTE), STAGE1_WINDOWS_NOTE_SHA)
+        self.models.stage1_commands = ["Get-Content -Encoding utf8 -LiteralPath pages.txt"]      # Windows 1단계 읽기 꼴
+        with platforms()[1][1]:
+            self.check_default_stdins(True)
+
+    def check_default_stdins(self, windows):
         code, out = self.main("read", tpr.CK)
         self.assertEqual((code, self.models.calls), (0, ["stage1", "read", "stage2", "spin"]), out)
         tpl = {n: (pr.PROMPTS / n).read_text("utf-8") for n in BASE_TEMPLATES}
@@ -71,7 +96,7 @@ class DefaultPromptBytes(unittest.TestCase):
         for stage, text in self.stdins:
             with self.subTest(stage=stage):
                 if stage in ("stage1", "stage2"):
-                    self.assertEqual(text, tpl["verifier.md"])
+                    self.assertEqual(text, tpl["verifier.md"] + (pr.STAGE1_WINDOWS_NOTE if windows and stage == "stage1" else ""))
                 else:
                     want = tpl["pass2-reader.md" if stage == "read" else "spin-check.md"].rstrip() + head
                     self.assertEqual(text[:len(want)], want)
@@ -420,7 +445,7 @@ def codex_streams(argv, cwd, stdin_text, after, answer, out=""):
     """가짜 codex 출력: -o 답 파일에 answer, stdout에 out, stderr는 머리 + 프롬프트 되풀이 + after + tokens used.
     after의 {nonce}·{work}·{answer}는 이번 호출 값으로 바꾼다."""
     nonce = re.search(r"<<<프롬프트 끝 ([0-9a-f]+)>>>", stdin_text)
-    Path(argv[argv.index("-o") + 1]).write_text(answer, "utf-8")
+    Path(argv[argv.index("-o") + 1]).write_bytes(answer.encode("utf-8"))           # 텍스트 모드면 Windows에서 \n이 \r\n이 된다
     after = after.replace("{nonce}", nonce.group(1) if nonce else "").replace("{work}", str(cwd)).replace("{answer}", answer)
     return 0, out, f"model: gpt-6.1-sol\nsandbox: read-only\nuser\n{stdin_text}\n{after}tokens used\n12\n"
 
@@ -471,6 +496,25 @@ class CodexWriterAudit(unittest.TestCase):
         self.assertEqual(meta["commands"], [])
         meta = self.call("codex\n{answer}", self.ANSWER.replace("\n", "\r\n"))     # 줄 끝 \r\n 답 파일·끝 줄바꿈 하나 차이
         self.assertEqual(meta["commands"], [])
+
+    def test_crlf_answer_or_stderr_passes_and_text_comes_back_with_lf(self):
+        """#102 Windows CI: 답 파일·stdout·stderr 중 어느 쪽이 CRLF여도 줄 끝만 다르면 같은 답이다. 돌려주는 글은 LF."""
+        crlf = self.ANSWER.replace("\n", "\r\n")
+        cases = (("답 파일·stdout CRLF, stderr LF", "codex\n" + self.ANSWER, crlf, crlf),
+                 ("stderr CRLF, 답 파일 LF", ("codex\n" + self.ANSWER).replace("\n", "\r\n"), self.ANSWER, self.ANSWER),
+                 ("셋 다 CRLF, 답 구간 뒤 줄바꿈 없음", "codex\n{answer}", crlf, crlf))
+        for (os_name, view), (name, after, answer, out) in [(p, c) for p in platforms() for c in cases]:
+            with self.subTest(os_name, case=name), view:
+                meta = self.call(after, answer, out)
+                self.assertEqual((meta["commands"], meta["text"]), ([], self.ANSWER))
+
+    def test_difference_beyond_line_endings_is_still_counted(self):
+        """줄 끝 CRLF/LF 말고 다른 차이(줄 끝의 CR 하나 더, 텍스트 모드로 CRLF를 다시 쓴 꼴)는 같게 보지 않는다(안전한 쪽)."""
+        for os_name, view in platforms():
+            with self.subTest(os_name), view:
+                self.refused("codex\n" + self.ANSWER, self.ANSWER.replace("\n", "\r\r\n"), word="알아보지 못한 명령")
+                self.refused("exec\n/bin/cat secret in {work}\ncodex\n" + self.ANSWER, self.ANSWER.replace("\n", "\r\n"),
+                             word="/bin/cat secret")                                  # CRLF 답 파일이어도 실제 exec는 센다
 
     # 실패해야 하는 경우(수정 1에서 막은 것 포함)
     def test_real_exec_event_is_caught_even_with_an_exact_final_answer(self):
@@ -525,6 +569,15 @@ class AskCodexAudit(unittest.TestCase):
             rc, out = self.run_ask(self.codex_req())
         self.assertEqual((rc, out["failure"]["code"]), (2, "tool_used"), out)
         self.assertNotIn("answer", out)
+
+    def test_crlf_answer_file_comes_back_with_lf(self):
+        """#102 Windows CI: 답 파일·stdout이 CRLF(stderr는 LF)여도 정상 답이고, 조교 답의 줄 끝은 LF."""
+        answer = tas.GOOD + "\n" + EXEC_EXAMPLE
+        crlf = answer.replace("\n", "\r\n")
+        for os_name, view in platforms():
+            with self.subTest(os_name), view, streams_patch(crlf, "codex\n" + answer, crlf):
+                rc, out = self.run_ask(self.codex_req())
+                self.assertEqual((rc, out["status"], out["answer"]), (0, "answered", answer.strip()), out)
 
 
 class TutorCodexAudit(ttu.Base):

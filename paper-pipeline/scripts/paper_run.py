@@ -3101,13 +3101,15 @@ def call_codex_bounded(prompt, workdir, out_path, log_path, model, effort, timeo
         with open(out_path, "rb") as f:
             text = f.read(caps[0] + 1).decode("utf-8", "replace")
     commands = [c | {"command": c["command"][:200]} for c in codex_exec_events(codex_audit_text(err, out, prompt, text))]
-    return {"text": text, "tokens_used": tokens.group(1) if tokens else None, "header": header, "commands": commands,
+    # 감사는 받은 바이트 그대로(줄 끝 맞춤은 codex_audit_text에서 한 번만), 돌려주는 답은 Claude 답·다른 OS처럼 \n 줄 끝으로
+    return {"text": text.replace("\r\n", "\n"), "tokens_used": tokens.group(1) if tokens else None, "header": header, "commands": commands,
             "models": [header["model"]] if header.get("model") else [], "argv": argv}
 
 
 def codex_audit_text(err, out, prompt, answer):
     """명령 감사에 쓸 stderr의 프로토콜 부분. 빼는 것은 둘뿐이다: 우리가 보낸 프롬프트의 되풀이 한 벌(첫 것), -o 답 파일과 글자 그대로
-    같은 마지막 답 구간('codex' 줄 + 답, 뒤에는 tokens used만). 같은 글이 없으면 빼지 않고 그대로 센다(안전한 쪽).
+    같은 마지막 답 구간('codex' 줄 + 답, 뒤에는 tokens used만). 같은 글이 없으면 빼지 않고 그대로 센다(안전한 쪽). 같게 보는 차이는
+    줄 끝 CRLF/LF(한 번만 맞춤)와 답 앞뒤 빈 줄뿐이다.
     stdout은 최종 답이라 세지 않는다. 다만 -o 답과 다르면(이벤트가 섞였을 수 있음) stdout도 그대로 센다(안전한 쪽).
     shortcut: CLI가 프롬프트·최종 답을 글자 그대로 되풀이한다고 본다. 아니면 원문·답 속 exec 줄도 세져 tool_used(안전한 쪽 실패)이고,
     최종 답이 아닌 중간 codex 메시지의 exec 예시도 늘 센다. 실제 CLI에서 거짓 실패가 보이면 되풀이 꼴을 확인해 맞춘다."""

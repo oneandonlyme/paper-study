@@ -26,6 +26,7 @@ FOLDERS = ("papers", "records", "results/runs", "notes", "web", "config")
 
 # 스스로 계산하거나 글자로만 쓰는 곳. 개수가 늘어도 줄어도 실패한다.
 ALLOWED = {
+    ("scripts/bash_gate.py", "상수.parent"): 1,             # 무인 실행 훅이 허용하는 Python(설치 폴더 .venv). 훅은 다른 모듈을 불러오지 않아 paper_paths를 못 쓴다
     ("scripts/common.py", "상수.parent"): 3,                # config/ 위치와 그 확인
     ("scripts/common.py", "/ config"): 1,
     ("scripts/paper_run.py", "/ config"): 2,               # 지시문·템플릿(코드 폴더)
