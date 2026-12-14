@@ -1,12 +1,15 @@
 // AI 모델·강도 설정 화면. 줄마다 엔진 → 모델 → 강도 순서로 고른다(모델·강도 목록은 고른 엔진의 것). 저장은 POST /api/settings/models.
-// 작성자·검증자 짝이 같은 엔진이거나 실행 파일이 없는 엔진을 고르면 저장 단추를 막는다(서버도 400으로 다시 거절한다).
+// 작성자·검증자 짝이 같은 엔진이거나, 꺼진 agy(settings.yaml agy_command 빈 칸)·실행 파일이 없는 엔진을 고르면 저장 단추를 막는다(서버도 400으로 다시 거절한다).
 // 글은 모두 textContent로 넣는다(HTML로 해석하지 않음). 값은 서버가 허용 목록으로 다시 검사한다.
 import { getJSON, postJSON } from "./common.js";
 
 const $ = (id) => document.getElementById(id);
-const ENGINE = { claude: "Claude", codex: "Codex" };
+const ENGINE = { claude: "Claude", codex: "Codex", agy: "Gemini(agy)" };
 const COSTLY_NOTE = "비용이 큽니다(Fable은 Opus의 약 2배 단가). 번역은 run 확인 비용 $10에서 멈출 수 있고, 독해는 달러 상한이 없습니다.";
+const AGY_NOTE = "Gemini(agy): 도구를 끌 수 없어 거부 규칙 + 출력 감사로 막고, 답한 모델은 확인되지 않습니다. 대화는 호출마다 agy 저장소에서 지웁니다(Google 계정 쪽 기록은 남을 수 있음). 학습 사용을 끈 계정에서만 켜세요.";
+const AGY_OFF = "Gemini(agy)는 꺼져 있습니다(settings.yaml의 agy_command가 빈 칸). 학습 사용을 끈 뒤 README 'agy(Gemini)'대로 켜고 ./paper-run doctor로 확인하세요.";
 let rows = [], costly = [], pairs = [], installed = {}, saved = "", broken = false, busy = false;
+let off = [];                                         // 켜기 칸이 빈 엔진(지금은 agy만: settings.yaml agy_command). 문구도 agy 것
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -26,7 +29,10 @@ function select(row, field, label) {
   s.dataset.field = field;
   if (field === "engine") {
     s.append(new Option(`기본값 따름 (${ENGINE[row.default_engine]})`, ""));
-    for (const e of Object.keys(row.engines)) s.append(new Option(installed[e] === false ? `${ENGINE[e]} (실행 파일 없음)` : ENGINE[e], e));
+    for (const e of Object.keys(row.engines)) {
+      const why = off.includes(e) ? " (꺼짐: settings.yaml agy_command)" : installed[e] === false ? " (실행 파일 없음)" : "";
+      s.append(new Option(`${ENGINE[e] || e}${why}`, e));
+    }
     s.value = row.engine || "";
   }
   wrap.append(s);
@@ -57,7 +63,9 @@ function card(row) {
   c.append(head, el("p", "small muted set-what", row.what), el("p", "small set-cap"));
   const fields = el("div", "set-fields");
   fields.append(select(row, "engine", "엔진"), select(row, "model", "모델"), select(row, "effort", "추론 강도"));
-  c.append(fields, note("set-costly", COSTLY_NOTE), note("set-pair", ""), note("set-missing", ""));
+  const agy = note("set-agy", AGY_NOTE);
+  agy.removeAttribute("role");                        // 고정 안내문: 고를 때마다 다시 읽히지 않게
+  c.append(fields, note("set-costly", COSTLY_NOTE), agy, note("set-pair", ""), note("set-missing", ""));
   return c;
 }
 
@@ -70,7 +78,7 @@ function current() {
   return out;
 }
 
-function problems() {                                 // → {줄: 까닭}. 짝이 기본값을 푼 뒤 같은 엔진이거나, 고른 엔진의 실행 파일이 없음
+function problems() {                                 // → {줄: 까닭}. 짝이 기본값을 푼 뒤 같은 엔진이거나, 고른 엔진이 꺼졌거나 실행 파일이 없음
   const out = {}, find = (k) => rows.find((r) => r.key === k);
   for (const [w, c] of pairs) {
     const a = find(w), b = find(c);
@@ -81,7 +89,8 @@ function problems() {                                 // → {줄: 까닭}. 짝�
   }
   for (const r of rows) {
     const g = $(`${r.key}-engine`).value;
-    if (g && installed[g] === false) out[r.key] = { ...out[r.key], missing: `${ENGINE[g]} 실행 파일을 찾지 못해 고를 수 없습니다(설치한 뒤 ./paper-run doctor로 확인).` };
+    if (g && off.includes(g)) out[r.key] = { ...out[r.key], missing: AGY_OFF };
+    else if (g && installed[g] === false) out[r.key] = { ...out[r.key], missing: `${ENGINE[g] || g} 실행 파일을 찾지 못해 고를 수 없습니다(설치한 뒤 ./paper-run doctor로 확인).` };
   }
   return out;
 }
@@ -95,6 +104,7 @@ function refresh() {
     c.querySelector(".set-cap").textContent = `상한: ${row.cap[e]}`;
     const pick = [...c.querySelectorAll("select")].map((s) => s.value);
     c.querySelector(".set-costly").hidden = !pick.some((v) => costly.includes(v));
+    c.querySelector(".set-agy").hidden = e !== "agy" || off.includes("agy");   // 꺼졌으면 '꺼짐' 이유만
     for (const k of ["pair", "missing"]) {
       const n = c.querySelector(`.set-${k}`);
       n.textContent = p[k] || "";
@@ -112,6 +122,7 @@ function render(d) {
   costly = d.costly || [];
   pairs = d.pairs || [];
   installed = d.installed || {};
+  off = d.off || [];
   broken = Boolean(d.broken);
   const form = $("form");
   form.replaceChildren(...rows.map(card));

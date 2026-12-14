@@ -369,6 +369,22 @@ const STATES = [
   { id: "settings-missing", path: "/settings", ready: SET_READY, mocks: [[/^\/api\/settings\/models$/, async (u) => ({ ...(await real(u)), broken: null, warnings: [], installed: { claude: true, codex: false } })]],
     setup: `(async()=>{${wait} const s=document.getElementById("explain-engine"); s.value="codex"; s.dispatchEvent(new Event("change",{bubbles:true})); await sleep(150);
       const m=document.querySelector(".set-card[data-key=explain] .set-missing"); m.scrollIntoView({block:"center"}); await sleep(100); return !m.hidden && document.getElementById("save").disabled && /실행 파일 없음/.test(s.selectedOptions[0].textContent) ? "ok" : "설치 안 된 엔진인데 저장이 열림";})()` },
+  // #105 agy(Gemini): 꺼짐(켜기 칸이 빈 칸) — 고르면 그 카드에 이유·저장 막힘, 켜짐 — agy를 고른 카드에 격리·대화 기록 안내와 상한 글
+  { id: "settings-agy-off", path: "/settings", ready: SET_READY, mocks: [[/^\/api\/settings\/models$/, async (u) => ({ ...(await real(u)), broken: null, warnings: [],
+      installed: { claude: true, codex: true, agy: false }, off: ["agy"] })]],
+    setup: `(async()=>{${wait} const s=document.getElementById("tutor-engine"); s.value="agy"; s.dispatchEvent(new Event("change",{bubbles:true})); await sleep(150);
+      const m=document.querySelector(".set-card[data-key=tutor] .set-missing"); m.scrollIntoView({block:"center"}); await sleep(100);
+      const c=document.querySelector(".set-card[data-key=tutor]");
+      return !m.hidden && /agy_command/.test(m.textContent) && c.querySelector(".set-agy").hidden && c.querySelector(".set-pair").hidden && document.getElementById("save").disabled && /꺼짐/.test(s.selectedOptions[0].textContent) ? "ok" : "꺼진 agy인데 저장이 열림";})()` },
+  { id: "settings-agy-on", path: "/settings", ready: SET_READY, mocks: [[/^\/api\/settings\/models$/, async (u) => {
+      const d = await real(u), pick = { tutor: ["agy", null, null], read_check: ["agy", "gemini-4-hydrogen", "high"] };
+      for (const r of d.rows) if (pick[r.key]) [r.engine, r.model, r.effort] = pick[r.key];
+      return { ...d, broken: null, warnings: [], installed: { claude: true, codex: true, agy: true }, off: [] }; }]],
+    setup: `(async()=>{${wait} await sleep(150); const card=(k)=>document.querySelector(\`.set-card[data-key=\${k}]\`); card("read_check").scrollIntoView({block:"start"}); await sleep(100);
+      const agy=[...document.querySelectorAll(".set-agy")].filter((e)=>!e.hidden).map((e)=>e.closest(".set-card").dataset.key).sort().join(",");
+      const bad=[...document.querySelectorAll(".set-pair,.set-missing")].filter((e)=>!e.hidden).length;
+      const picked=document.getElementById("read_check-model").value+"/"+document.getElementById("read_check-effort").value;
+      return agy==="read_check,tutor" && !bad && picked==="gemini-4-hydrogen/high" && card("read_check").querySelector(".set-engine").textContent==="Gemini(agy)" && /거부 규칙/.test(card("read_check").querySelector(".set-cap").textContent) ? "ok" : "agy 카드 "+agy+" 문제 "+bad;})()` },
   { id: "settings-lan", path: "/settings", ready: SET_READY, mocks: lanMock(true), setup: LAN },
   { id: "more-settings-list", barOnly: true, path: "/", ready: `document.getElementById("counts")?.textContent`, setup: MORE(['a[href="/settings"]']) },
   { id: "more-settings", barOnly: true, path: "/settings", ready: SET_READY, setup: MORE(['a[href="/ideas"]', 'a[href="/reading"]']) },

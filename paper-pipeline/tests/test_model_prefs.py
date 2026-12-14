@@ -51,7 +51,9 @@ class FileRules(unittest.TestCase):
         for k in pm.FEATURES:                                                 # Codex는 모든 줄이 같은 목록
             self.assertEqual((pm.lists(k, "codex")["models"], pm.lists(k, "codex")["efforts"]),
                              (("gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-luna"), paper_settings.EFFORTS))
-            self.assertEqual(set(pm.FEATURES[k]["engines"]), {"claude", "codex"})
+            self.assertEqual(set(pm.FEATURES[k]["engines"]), {"claude", "codex", "agy"})
+            self.assertEqual((pm.lists(k, "agy")["models"], pm.lists(k, "agy")["efforts"]),   # agy: Gemini만, low~high(2026.12.07. 결정)
+                             (("gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"), ("low", "medium", "high")))
         self.assertEqual({k for k, v in pm.FEATURES.items() if v["engine"] == "claude"}, {"explain", "translate", "tutor", "ideas", "read"})
         self.assertEqual({k for k, v in pm.FEATURES.items() if v["engine"] == "codex"}, {"tutor_verify", "read_check"})
         self.assertNotIn("fable", small["models"])

@@ -1,4 +1,4 @@
-"""시험용: import하면 자료 폴더를 빈 임시 폴더로 바꾸고(사용자의 자료를 읽거나 쓰지 않는다) PATH에서 진짜 claude·codex를 뺀다(모델을 부르지 않게. 같은 폴더의 node 등은 남긴다).
+"""시험용: import하면 자료 폴더를 빈 임시 폴더로 바꾸고(사용자의 자료를 읽거나 쓰지 않는다) PATH에서 진짜 claude·codex·agy를 뺀다(모델을 부르지 않게. 같은 폴더의 node 등은 남긴다).
 시험은 코드보다 이것을 먼저 import한다."""
 import atexit
 import os
@@ -21,11 +21,11 @@ if os.name == "nt":
     paper_os.trust(tempfile.gettempdir())
     # 제품의 실행기(.bat의 PYTHONUTF8·-X utf8)와 서버(server.main → utf8_stdio)처럼, 시험이 띄우는 하위 Python(가짜 paper_run 등)도 UTF-8로
     os.environ["PYTHONUTF8"] = "1"
-AI_CLIS = ("claude", "codex")
+AI_CLIS = ("claude", "codex", "agy")
 
 
 def without_ai(d):
-    """d에서 claude·codex만 뺀 대역 폴더(링크). 같은 폴더의 node 등은 그대로 찾는다(nvm bin에 함께 있다)."""
+    """d에서 claude·codex·agy만 뺀 대역 폴더(링크). 같은 폴더의 node 등은 그대로 찾는다(nvm bin에 함께 있다)."""
     s = tempfile.mkdtemp(prefix="paper-study-test-bin-")
     atexit.register(shutil.rmtree, s, ignore_errors=True)
     if os.name == "nt":

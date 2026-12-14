@@ -72,8 +72,11 @@ export function runBadge(latest) {
   return `<span class="badge ${cls}">${esc(RUN_LABEL[latest.status] || latest.status)}</span>`;
 }
 
-export const engineName = (e) => (e === "codex" ? "Codex" : "Claude");
-// Codex는 금액을 알려 주지 않는다: 달러 임계값에 잡히지 않고 호출 수 상한만 걸린다(설정 화면 카드와 같은 말)
+export const engineName = (e) => (e === "codex" ? "Codex" : e === "agy" ? "Gemini(agy)" : "Claude");
+// Codex·agy는 금액을 알려 주지 않는다: 달러 임계값에 잡히지 않고 호출 수 상한만 걸린다(설정 화면 카드와 같은 말)
 export const NO_COST = "비용 미확인 · 호출 수 상한만";
+// 대화형 1회 호출의 도구 상태. agy는 도구를 끄지 못해 거부 규칙 + 출력 감사로 막는다(paper_run call_agy)
+export const toolNote = (e) => (e === "agy" ? "도구 거부 규칙·출력 감사" : "도구 없음");
+export const costNote = (e) => (e === "codex" ? ` Codex: ${NO_COST}.` : e === "agy" ? ` Gemini(agy): ${NO_COST}, 답한 모델 미확인.` : "");
 
 export const STAGE_LABEL = { extract: "전처리", explain: "해설 생성·점검", finalize: "저장" };

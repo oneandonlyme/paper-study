@@ -494,7 +494,7 @@ class EngineSaveTests(Base):
 
     def test_engine_without_executable_is_400(self):
         with mock.patch.object(mp.shutil, "which", side_effect=lambda c: None if "codex" in c else "/bin/" + c):
-            self.assertEqual(mp.installed(), {"claude": True, "codex": False})
+            self.assertEqual(mp.installed(), {"claude": True, "codex": False, "agy": False})   # agy는 켜기 칸이 비어 꺼짐(찾지 않음)
             with self.assertRaises(JobError) as cm:
                 self.prefs.save({"features": {"explain": {"engine": "codex"}}})
             self.assertEqual(cm.exception.status, 400)

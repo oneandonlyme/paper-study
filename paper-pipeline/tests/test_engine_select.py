@@ -95,8 +95,9 @@ class DefaultPromptBytes(unittest.TestCase):
         head = "\n\n---\n\n# 입력 값 (scripts/paper_run.py가 채움. 위 \"입력\"의 {…} 자리다)\n\n"
         for stage, text in self.stdins:
             with self.subTest(stage=stage):
-                if stage in ("stage1", "stage2"):
-                    self.assertEqual(text, tpl["verifier.md"] + (pr.STAGE1_WINDOWS_NOTE if windows and stage == "stage1" else ""))
+                if stage in ("stage1", "stage2"):                    # Windows는 1단계 끝에 "## Windows에서 지킬 것" 절이 붙는다(그 밖은 같은 바이트)
+                    win = pr.STAGE1_WINDOWS_NOTE if windows and stage == "stage1" else ""
+                    self.assertEqual(text, tpl["verifier.md"] + win)
                 else:
                     want = tpl["pass2-reader.md" if stage == "read" else "spin-check.md"].rstrip() + head
                     self.assertEqual(text[:len(want)], want)

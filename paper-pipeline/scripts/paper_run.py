@@ -67,6 +67,26 @@
           기본 경로의 지시문은 템플릿 바이트 그대로이고, 새 경로에서만 머리 한 곳을 바꾼다(writer_head·CLAUDE_CHECK_HEAD).
           작성·검증이 같은 엔진이면 모델을 부르기 전에 거절한다(paper_models.pair_problem). 명시한 --claude-*·--codex-*(주간 준비)는
           작성 Claude·검증 Codex로 고정하고, 화면 엔진과 다르면 그 줄은 기본값 + model_warnings.
+  agy(Gemini, 7줄 모두 고를 수 있음, 기본 꺼짐): settings.yaml의 agy_command가 비면 고를 수 없고 모델을 부르기 전에 거절한다(cli_missing).
+          call_agy: agy --input-format stream-json --output-format stream-json --settings <임시 폴더>/agy-settings.json
+          --model gemini-4-<계열>-<강도> --sandbox --disable-slash-commands --print-timeout <제한-15>s --log-file <임시 폴더>/agy-cli.log,
+          cwd = 시스템 임시 폴더(실제 경로)의 작업 폴더(모든 상위에 .git이 없어야 함, 아니면 부르기 전에 거절), 환경
+          AGY_CLI_DISABLE_AUTO_UPDATE=true, 프롬프트는 stdin NDJSON 한 줄. Windows에서는 고를 수도 부를 수도 없다(agy_unsupported_platform).
+          도구를 끄는 스위치가 없어 겹으로 막는다: 세션 설정으로 동작 6개 거부 + strict + 기본 모드 + 크레딧 끔(agy_cli.SETTINGS, 프로세스마다
+          1회 /permissions로 유효 규칙 확인, 아는 꼴만, stderr 줄이 있으면 실패), 그리고 작업 폴더의 .agents/hooks.json에 PreToolUse
+          matcher "*" 훅(deny.sh, 늘 deny)과 PreInvocation 표식 훅(alive.sh). 호출마다 스크립트 단독 확인·/hooks(우리 훅이 쓴 그대로
+          실렸는지)를 본 뒤에만 부르고, 부른 뒤 표식(alive.log ≥ 1줄)·deny.log 줄 수 = 훅 거부 단계 수·작업 폴더에 우리 파일만을 본다.
+          훅은 실행 오류 때 fail-open이라 규칙 밖 도구(웹 검색 등)는 그때 질의가 나간 뒤에 잡힌다(받아들인 남는 위험).
+          세션 설정 파일은 호출마다 본 호출 직전·종료 뒤에 일반 파일·sha256이 그대로인지 본다(사전 확인 캐시로 대신하지 않음).
+          stream 출력(한 겹 감싼 사건)은 닫힌 감싸기·칸 목록으로 감사한다(agy_cli.audit: 모르는 사건·단계·칸·타입·중복 키, tool 단계는
+          모두 훅·규칙 거부 ERROR일 때만, 거부 동작, stderr 줄, permission_mode, init·result.model, 대화 ID 일치).
+          어긋나면 작성 줄 tool_used, 검증 줄 independence(답은 쓰지 않음). 거부된 도구 시도만 있었으면 답을 받고 tool_attempts_denied로 남긴다.
+          호출 뒤 init에서 검증한 그 대화만 ID로 지운다(agy --log-file <임시 폴더>/… conversations clean --yes <ID>, 지우면 같은 ID의
+          brain 폴더도. 시간 초과·출력 상한·취소로 끝나도 받은 데까지 보고 지움. ID가 없거나 뒤 사건과 다르면 지우지 않고 사유를 기록.
+          정리 실패는 원래 실패 사유를 가리지 않음). 사전 확인이 모델 턴이 되면(대화 ID·num_turns·토큰) 그 대화를 지우고 tool_used.
+          비용은 모른다(cost_usd null, 호출 수 상한만, 토큰은 usage).
+          검증 줄(독해·튜터 표본)은 Claude 검증처럼 원문을 프롬프트 블록으로 넣는다. 독립성 기록은 command_rule deny_rules_audit·assurance·
+          "답한 모델 미확인"이고 노트·보고서에 "검증 엔진 Gemini(agy), 거부 규칙·감사, 모델 미확인"을 쓴다(노트 상태는 같은 verified).
   독립성 증거(state.json independence): 1단계 작업 폴더 파일 목록·해시, 프롬프트 해시, 프롬프트·작업 폴더에 노트 표 행이
           들어 있지 않음, 고정 시각(read는 첫 노트 생성 전), Codex가 실행한 명령 목록과 금지 문자열 검사(STAGE1_FORBIDDEN).
           Claude 검증이면 명령 목록 대신 도구 0개(argv --tools ""·permission_denials 없음·빈 작업 폴더), 새 세션(작성자와 다른 엔진·
@@ -261,6 +281,7 @@ import paper_models
 import paper_os
 import paper_settings
 from common import CACHE, LIBRARY, MODEL_PREFS, NOTES, PAPERS, REGISTRY, REPO, RESULTS, ROOT, SETTINGS, config_file, paper_pdf, read_note
+import agy_cli                                                 # noqa: E402  common이 config/를 import 경로에 넣은 뒤(agy_cli가 paper_models를 읽는다)
 from pass1_pages import select as pass1_select
 
 RUNS = CACHE / "runs"
@@ -523,9 +544,14 @@ def tool_versions():
 NO_MODEL_RE = re.compile(r"issue with the selected model|model[^.\n]{0,80}(?:not found|not exist|not supported|not available|unknown|invalid)"
                          r"|(?:not found|unsupported|unknown|invalid)[^.\n]{0,20}model|model_not_found|not have access to[^.\n]{0,40}model|api_error=404", re.I)
 LOGIN_RE = re.compile(r"not logged in|please run /login|run `?(?:claude|codex) login|invalid api key|authentication_error|api_error=401|unauthorized", re.I)
+AGY_LOGIN_RE = re.compile(r"authentication required", re.I)          # agy 문구는 agy 실패에만(Claude·Codex 분류는 그대로)
+AGY_NO_MODEL_RE = re.compile(r"not recognized as a known model", re.I)
 
 
 def cli_missing(name):
+    if name == SETTINGS["agy_command"] or name == "agy":
+        return ("agy를 켜지 않았거나 실행 파일을 찾지 못함. Antigravity 설정에서 학습 사용(Enable Telemetry)을 끈 뒤 settings.yaml의 "
+                "agy_command에 agy(또는 절대 경로)를 적는다(README 'agy(Gemini)')")
     return (f"{name} 실행 파일을 찾지 못함. Claude Code·Codex를 설치하고 이 터미널에서 실행되는지 확인한다"
             "(다른 위치면 settings.yaml의 claude_command·codex_command에 절대 경로를 적는다)")
 
@@ -534,12 +560,13 @@ def call_error(detail, cli, model):
     """모델 호출 실패 → StageError. 모델 권한·로그인 문제로 보이면 고칠 곳을 앞에 붙인다(원문은 그대로 남긴다)."""
     if LIMIT_WORD_RE.search(detail):                         # 사용량 한도는 부르는 쪽이 usage_limit로 가린다
         return StageError("model_call_failed", detail)
-    if LOGIN_RE.search(detail):
+    if LOGIN_RE.search(detail) or (cli == "agy" and AGY_LOGIN_RE.search(detail)):
         return StageError("not_logged_in", f"{cli}에 로그인돼 있지 않은 것으로 보인다. 터미널에서 {cli}를 실행해 로그인한다 — {detail}")
-    if NO_MODEL_RE.search(detail):
+    if NO_MODEL_RE.search(detail) or (cli == "agy" and AGY_NO_MODEL_RE.search(detail)):
+        fix = ("바꾼다(agy models로 이 계정의 목록을 확인한다)" if cli == "agy" else
+               f"바꾸거나, settings.yaml의 {cli}_model(조교는 assistants.yaml의 model)을 쓸 수 있는 이름으로 바꾼다")
         return StageError("model_unavailable", f"이 계정으로 모델 '{model}'을(를) 쓸 수 없는 것으로 보인다. 웹 설정 화면(/settings)에서 그 줄을"
-                          f" 다른 모델이나 '기본값 따름'으로 바꾸거나, settings.yaml의 {cli}_model(조교는 assistants.yaml의 model)을"
-                          f" 쓸 수 있는 이름으로 바꾼다 — {detail}")
+                          f" 다른 모델이나 '기본값 따름'으로 {fix} — {detail}")
     return StageError("model_call_failed", detail)
 
 
@@ -682,13 +709,18 @@ def create_run(command, citekey, inputs, opts, runs_root=None, out_root=None, su
     state = {"run_id": run_id, "command": command, "created": now(), "updated": now(), "status": "created",
              "current": None, "citekey": citekey, "input": inputs, "out_dir": str(out_dir),
              "models": models,
-             "timeout": opts["timeout"], "versions": tool_versions(), "stages": {}, "independence": None,
+             "timeout": opts["timeout"], "versions": tool_versions() | agy_versions(roles), "stages": {}, "independence": None,
              "input_files": [{"label": "PDF", "path": inputs["pdf"], "sha256": inputs["pdf_sha256"]}] +
                             ([{"label": "원래 노트", "path": inputs["note"], "sha256": inputs["note_sha256"]}]
                              if inputs.get("note") else []),
              "artifacts": {}, "result": None, "failure": None} | ({"model_warnings": opts["model_warnings"]} if opts.get("model_warnings") else {})
     paper_os.write_text(run_dir / "state.json", json.dumps(state, ensure_ascii=False, indent=2))
     return Run(run_dir, out_dir)
+
+
+def agy_versions(roles):
+    """agy 판: 그 run이 agy를 쓸 때만 기록한다(쓰지 않으면 agy를 실행하지 않는다 = 이 기능 전과 같은 기록)."""
+    return {"agy": agy_version()} if any(v["engine"] == "agy" for v in roles.values()) else {}
 
 
 def registry_entry(citekey):
@@ -951,6 +983,13 @@ CLAUDE_CHECK_HEAD = ("실행 명령은 `scripts/paper_run.py`가 만든다.\n",
                      "실행 명령은 `scripts/paper_run.py`가 만든다.\n>\n> 설정 화면에서 검증 줄을 Claude로 고르면(작성은 Codex) 도구 없는 "
                      "Claude 세션 1회로 실행한다. 작업 폴더 파일 대신 같은 이름 블록(`<pages>`·`<extract>`·`<note>`)과 출력 스키마"
                      "(`<schema>`)를 이 지시문 뒤에 붙인다. 아래 규칙은 같다.\n")
+AGY_WRITER_HEAD = ("새 Claude 세션", "새 Gemini 세션(agy, 도구 거부 규칙)")
+AGY_CHECK_HEAD = (CLAUDE_CHECK_HEAD[0],
+                  "실행 명령은 `scripts/paper_run.py`가 만든다.\n>\n> 설정 화면에서 검증 줄을 Gemini(agy)로 고르면 도구 거부 규칙(파일·명령·URL·MCP)을 "
+                  "건 agy 세션 1회로 실행한다. 작업 폴더 파일 대신 같은 이름 블록(`<pages>`·`<extract>`·`<note>`)과 출력 스키마(`<schema>`)를 "
+                  "이 지시문 뒤에 붙인다. 도구는 쓰지 않는다(쓰려 하면 그 답은 버린다). 아래 규칙은 같다.\n")
+WRITER_HEADS = {"codex": CODEX_WRITER_HEAD, "agy": AGY_WRITER_HEAD}            # Claude 작성(기본)은 바꾸지 않는다
+ENGINE_LABEL = {"claude": "Claude", "codex": "Codex", "agy": "Gemini(agy)"}
 
 
 def swap_head(prompt, old, new):
@@ -960,8 +999,16 @@ def swap_head(prompt, old, new):
 
 
 def writer_head(run, prompt):
-    """작성 줄이 Codex일 때만 pass1·pass2-reader·spin 머리의 'Claude 세션'을 바꾼다."""
-    return swap_head(prompt, *CODEX_WRITER_HEAD) if run.role("write")["engine"] == "codex" else prompt
+    """작성 줄이 Codex·agy일 때만 pass1·pass2-reader·spin 머리의 'Claude 세션'을 바꾼다(Claude는 템플릿 바이트 그대로)."""
+    engine = known_engine(run.role("write")["engine"])
+    return swap_head(prompt, *WRITER_HEADS[engine]) if engine in WRITER_HEADS else prompt
+
+
+def known_engine(engine):
+    """엔진 이름을 정확히 나눈다: 모르는 값이면 다른 엔진으로 가지 않고 internal_error로 멈춘다."""
+    if engine not in paper_models.ENGINES:
+        raise StageError("internal_error", f"모르는 엔진 {str(engine)[:40]!r}(다른 엔진으로 부르지 않음)")
+    return engine
 
 
 def bibliography(run):
@@ -1009,10 +1056,13 @@ def effort_kw(role):
 
 
 def call_model(role, prompt, work, log, timeout):
-    """작성 역할 1회(도구 없음): Claude(call_claude, 지금과 같은 argv) 또는 Codex(call_codex_text). → call_claude와 같은 키."""
-    if role["engine"] == "claude":
+    """작성 역할 1회(도구 없음): Claude(call_claude, 지금과 같은 argv)·Codex(call_codex_text)·agy(call_agy). → call_claude와 같은 키."""
+    engine = known_engine(role["engine"])
+    if engine == "claude":
         return call_claude(prompt, work, log, role["model"], timeout, **effort_kw(role))
-    return call_codex_text(prompt, work, log, role["model"], role["effort"], timeout)
+    if engine == "codex":
+        return call_codex_text(prompt, work, log, role["model"], role["effort"], timeout)
+    return call_agy(prompt, work, log, role["model"], role["effort"], timeout)
 
 
 def write_call(run, name, prompt, parse):
@@ -1172,34 +1222,48 @@ def check_compare(d, citekey, note_text):
     return d
 
 
-CHECK_BLOCKS = {"pages.txt": "pages", "extract.json": "extract", "note.md": "note"}   # Claude 검증: 작업 폴더 파일 → 프롬프트 블록
+CHECK_BLOCKS = {"pages.txt": "pages", "extract.json": "extract", "note.md": "note"}   # Claude·agy 검증: 작업 폴더 파일 → 프롬프트 블록
+CHECK_WAYS = {"claude": ("도구 없는 Claude 세션이다. ", CLAUDE_CHECK_HEAD),            # 엔진 → (실행 방식 앞글, 지시문 머리)
+              "agy": ("도구 거부 규칙(파일·명령·URL·MCP)을 건 Gemini(agy) 세션이다. ", AGY_CHECK_HEAD)}
 
 
-def claude_check_prompt(run, files, stage_label, schema):
-    """Claude 검증 프롬프트: verifier.md(Codex와 같은 규칙) + 파일마다 같은 이름 블록 + 출력 스키마.
+def claude_check_prompt(run, files, stage_label, schema, engine="claude"):
+    """Claude·agy 검증 프롬프트: verifier.md(Codex와 같은 규칙) + 파일마다 같은 이름 블록 + 출력 스키마.
     → (프롬프트, 블록 구성 [{"block", "sha256", "chars"}]) — 구성은 독립성 증거(작성 프롬프트·노트가 1단계에 없음)로 남긴다."""
+    way, head = CHECK_WAYS[engine]
     data = [(CHECK_BLOCKS[n], Path(f).read_text("utf-8")) for n, f in files.items()]
     data.append(("schema", (PROMPTS / schema).read_text("utf-8")))
     items = [("citekey", run.state["citekey"]), ("수행 단계", f"[{stage_label}]만"),
-             ("실행 방식", "도구 없는 Claude 세션이다. 위 지시문의 " + "·".join(f"./{n}" for n in files) + "은(는) 아래 같은 이름 블록("
+             ("실행 방식", way + "위 지시문의 " + "·".join(f"./{n}" for n in files) + "은(는) 아래 같은 이름 블록("
               + "·".join(f"<{CHECK_BLOCKS[n]}>" for n in files) + ")이다. 셸·파일 읽기는 없다"),
              ("출력", "아래 <schema>의 JSON Schema를 따르는 JSON 객체 하나만(앞뒤 설명·코드 울타리 없이)")]
-    return swap_head(fill(PROMPTS / "verifier.md", items, data), *CLAUDE_CHECK_HEAD), [{"block": b, "sha256": sha_text(t), "chars": len(t)} for b, t in data]
+    return swap_head(fill(PROMPTS / "verifier.md", items, data), *head), [{"block": b, "sha256": sha_text(t), "chars": len(t)} for b, t in data]
 
 
 def claude_check_stage(run, name, files, stage_label, schema, check):
-    """Claude 검증 1회(형식 오류면 1회 더): 빈 작업 폴더, 원문 등은 프롬프트 블록, call_claude(도구 없음·새 세션·세션 저장 없음).
-    도구 0개를 argv(--tools "")·permission_denials·작업 폴더(전후 비어 있음)로 확인하고 아니면 independence로 멈춘다."""
+    """Claude·agy 검증 1회(형식 오류면 1회 더): 빈 작업 폴더, 원문 등은 프롬프트 블록.
+    Claude: call_claude(도구 없음·새 세션·세션 저장 없음). 도구 0개를 argv(--tools "")·permission_denials·작업 폴더(전후 비어 있음)로 확인.
+    agy: call_agy(거부 규칙·사전 확인·출력 감사·대화 지우기). 감사 실패(tool_used)나 작업 폴더가 비지 않으면 independence.
+    확인하지 못하면 independence로 멈춘다(답은 쓰지 않는다)."""
     ck, m = run.state["citekey"], run.role("check")
+    engine = m["engine"]
     calls = []
     for attempt in (1, 2):
         work = next_free(run.p("work"), name, "")
         work.mkdir(parents=True)                             # 비워 둔다(원문은 프롬프트 안)
-        prompt, parts = claude_check_prompt(run, files, stage_label, schema)
+        prompt, parts = claude_check_prompt(run, files, stage_label, schema, engine)
         pr = save_prompt(run, name, prompt)
         out = next_free(run.p("raw"), name, ".json")
         log = next_free(run.p("logs"), name, ".log")
-        meta = call_claude(prompt, work, log, m["model"], run.state["timeout"], **effort_kw(m))
+        if engine == "agy":
+            try:
+                meta = call_agy(prompt, work, log, m["model"], m["effort"], run.state["timeout"])
+            except StageError as e:
+                if e.code == "tool_used":                    # 도구 시도·출력 꼴 미확인·사전 확인 실패 = 독립성을 확인하지 못함
+                    raise StageError("independence", f"{name}: agy 검증의 격리를 확인하지 못함 — {e.detail}") from e
+                raise
+        else:
+            meta = call_claude(prompt, work, log, m["model"], run.state["timeout"], **effort_kw(m))
         paper_os.write_text(out, meta.pop("text"))
         m["seen"] += [x for x in meta["models"] if x not in m["seen"]]
         after = [{"name": p.name, "sha256": sha(p)} for p in sorted(work.iterdir())]
@@ -1211,10 +1275,15 @@ def claude_check_stage(run, name, files, stage_label, schema, check):
             raise StageError("model_safety_stop", f"{name}: claude 결과 safety_stops={meta['safety_stops']} "
                              f"(응답이 안전 분류기로 중단됨, 다시 부르지 않음) log={rec['log']} raw={rec['raw']}")
         argv = meta["argv"]
-        tools = argv[argv.index("--tools") + 1:argv.index("--tools") + 2] if "--tools" in argv else None
-        if tools != [""] or "--no-session-persistence" not in argv or meta.get("permission_denials") or after:
-            raise StageError("independence", f"{name}: Claude 검증이 도구 없이 새 세션으로 돌았는지 확인하지 못함(--tools {tools!r}, "
-                             f"세션 저장 끔 {'--no-session-persistence' in argv}, permission_denials {meta.get('permission_denials')}, 작업 폴더 {after})")
+        if engine == "agy":
+            if not (meta.get("audit") or {}).get("ok") or not meta.get("preflight") or after:
+                raise StageError("independence", f"{name}: agy 검증의 감사·사전 확인·빈 작업 폴더를 확인하지 못함(감사 {meta.get('audit')}, "
+                                 f"작업 폴더 {after})")
+        else:
+            tools = argv[argv.index("--tools") + 1:argv.index("--tools") + 2] if "--tools" in argv else None
+            if tools != [""] or "--no-session-persistence" not in argv or meta.get("permission_denials") or after:
+                raise StageError("independence", f"{name}: Claude 검증이 도구 없이 새 세션으로 돌았는지 확인하지 못함(--tools {tools!r}, "
+                                 f"세션 저장 끔 {'--no-session-persistence' in argv}, permission_denials {meta.get('permission_denials')}, 작업 폴더 {after})")
         text = out.read_text("utf-8")
         try:
             data = check(parse_json(text, name), ck)
@@ -1234,9 +1303,9 @@ def claude_check_stage(run, name, files, stage_label, schema, check):
 
 
 def check_stage(run, name, files, stage_label, schema, check):
-    """검증 역할 1회(형식 오류면 1회 더). Codex는 작업 폴더에 files를 두고 call_codex, Claude는 claude_check_stage.
+    """검증 역할 1회(형식 오류면 1회 더). Codex는 작업 폴더에 files를 두고 call_codex, Claude·agy는 claude_check_stage.
     files: {작업 폴더 안 이름: 원본 경로}. → (결과, 호출 기록, 작업 폴더)"""
-    if run.role("check")["engine"] == "claude":
+    if known_engine(run.role("check")["engine"]) in CHECK_WAYS:
         return claude_check_stage(run, name, files, stage_label, schema, check)
     ck, m = run.state["citekey"], run.role("check")
     calls = []
@@ -1293,7 +1362,8 @@ def do_codex_extract(run, pages_txt):
     prompt_text = run.p(last["prompt"]["path"]).read_text("utf-8")
     work_text = "".join(p.read_text("utf-8", errors="replace") for p in work.iterdir())
     leaked = [rel(n) for n in notes if any(s in prompt_text or s in work_text for s in table_line_samples(n))]
-    claude = run.role("check")["engine"] == "claude"            # Claude 검증: 작업 폴더는 비고 원문은 <pages> 블록 하나
+    engine = run.role("check")["engine"]
+    claude = engine in CHECK_WAYS                               # Claude·agy 검증: 작업 폴더는 비고 원문은 <pages> 블록 하나
     shape = ([p["block"] for p in last["prompt_parts"]] != ["pages", "schema"]) if claude else \
         [f["name"] for f in last["files_before"]] != ["pages.txt"]
     if flagged or outside or leaked or shape:
@@ -1312,7 +1382,28 @@ def do_codex_extract(run, pages_txt):
         "forbidden_substrings": [] if paper_os.IS_WINDOWS else list(STAGE1_FORBIDDEN), "command_rule": "windows_read_ok" if paper_os.IS_WINDOWS else "forbidden_substrings",
         "flagged_commands": [], "engine": run.role("check")["engine"], "writer_engine": run.role("write")["engine"],
         "limit": "OS 접근 격리 아님: 입력 분리는 작업 폴더 구성·프롬프트 내용·명령 기록으로만 보인다"}
-    if claude:                                                # 명령 기록 감사 대신: 도구 0개·새 세션·프롬프트 구성
+    if engine == "agy":                                       # 도구를 끄지 못함: 거부 규칙·사전 확인·출력 감사로만 막았다는 기록(이름도 다르게)
+        a = last.get("audit") or {}
+        run.state["independence"].update(
+            command_rule="deny_rules_audit", forbidden_substrings=[], prompt_parts=last["prompt_parts"],
+            assurance="도구를 끄지 못함: 거부 규칙 6개 + strict + 출력 감사",
+            tools={"settings_sha256": last.get("settings_sha256"), "settings_checked": last.get("settings_checked"),
+                   "deny": list(agy_cli.DENY), "permission_mode": last.get("permission_mode"),
+                   "preflight": "/permissions 유효 규칙 확인", "tool_steps": a.get("tool_steps"), "denied_actions": a.get("denied_actions"),
+                   "hooks": last.get("hooks"), "tool_attempts_denied": last.get("tool_attempts_denied"),
+                   "unknown_events": a.get("unknown_events"), "unknown_fields": a.get("unknown_fields"),
+                   "workdir_empty": not last["files_after"],
+                   "init_tools_count": last.get("init_tools_count"), "agy_version": last.get("agy_version")},
+            model={"requested": last.get("requested_model"), "init_model": last.get("init_model"),
+                   "answered": "미확인(agy 출력에 답한 모델 칸 없음)"},
+            session={"conversation_id": last.get("conversation_id"), "persistence": "agy 저장소에 남음(끌 수 없음)",
+                     "cleaned": (last.get("conversation_cleaned") or {}).get("cleaned"),
+                     "clean_reason": (last.get("conversation_cleaned") or {}).get("reason"),
+                     "brain": (last.get("conversation_cleaned") or {}).get("brain"),
+                     "writer_sessions": "다른 엔진이라 같은 세션일 수 없음"},
+            limit="OS 격리 아님. 도구 목록은 주어졌고 거부 규칙·모든 도구 거부 훅과 사후 감사로만 막았다(훅은 실행 오류 때 fail-open이라 "
+                  "규칙 밖 도구는 질의가 나간 뒤에 감사로 잡힐 수 있다). 답한 모델·서버 쪽 처리는 확인할 수 없다")
+    elif claude:                                              # 명령 기록 감사 대신: 도구 0개·새 세션·프롬프트 구성
         run.state["independence"].update(
             command_rule="tools_none", forbidden_substrings=[], prompt_parts=last["prompt_parts"],
             tools={"argv": '--tools ""', "permission_denials": last.get("permission_denials") or [], "workdir_empty": True},
@@ -1619,26 +1710,41 @@ def gate_details(run, rounds_info, g1s, cmps, spins, extract):
 
 
 def checker_label(m):
-    """검증 역할 한 줄(노트 verify 칸·report): Codex는 지금과 같은 글."""
-    return f"Codex {m['model']} read-only" if m["engine"] == "codex" else f"Claude {m['model']} 도구 없음"
+    """검증 역할 한 줄(노트 verify 칸·report): Codex·Claude는 지금과 같은 글. agy는 '도구 없음'이라고 쓰지 않는다(보장 수준이 다름)."""
+    engine = known_engine(m["engine"])
+    if engine == "agy":
+        return f"검증 엔진 Gemini(agy), 거부 규칙·감사, 모델 미확인(요청 {m['model']}-{m.get('effort')})"   # 2026.12.07. 결정 문구 그대로
+    return f"Codex {m['model']} read-only" if engine == "codex" else f"Claude {m['model']} 도구 없음"
 
 
 def role_row(m, label, ind):
     """report 모델 표 한 줄. 엔진이 기본(작성 Claude·검증 Codex)이면 이 기능 전과 같은 글."""
-    name = m["engine"].capitalize() + ("" if (label, m["engine"]) in (("작성", "claude"), ("검증", "codex")) else f"({label})")
+    name = ENGINE_LABEL[known_engine(m["engine"])] + ("" if (label, m["engine"]) in (("작성", "claude"), ("검증", "codex")) else f"({label})")
+    if m["engine"] == "agy":
+        return (f"| {name} | 요청 {m['model']}-{m.get('effort')}, 답한 모델 미확인(agy 출력에 칸 없음), 도구 거부 규칙·출력 감사, "
+                f"비용 미확인{source_text(m)} |")
     if m["engine"] == "claude":
         return (f"| {name} | 요청 {m['model']}, 강도 {m.get('effort') or '기본'}, 사용 {', '.join(m.get('seen') or [])}"
                 f"{source_text(m)} |")
     where = ind.get("codex_header", {}).get("sandbox", "미확인") if label == "검증" else "도구 끔(명령 0개 확인)"
-    return f"| {name} | {m['model']}, reasoning {m.get('effort')}, sandbox {where}{source_text(m)} |"
+    return f"| {name} | {m['model']}, reasoning {m.get('effort')}, sandbox {where}, 비용 미확인{source_text(m)} |"
 
 
 def usage_summary(run):
-    """완료 단계의 모델 호출 기록 → 모델별 토큰·비용 합계."""
+    """완료 단계의 모델 호출 기록 → 모델별 토큰·비용 합계. agy 호출은 engine 칸으로 따로 센다(비용 미확인, 토큰만).
+    cost_unknown_calls = Codex·agy 호출 수(달러 없음, 비용 미확인)."""
     out = {"claude_cost_usd": 0.0, "claude_calls": 0, "claude_model_usage": {}, "codex_calls": 0, "codex_tokens": 0}
     for f in sorted(run.p("steps").glob("*.json")):
         for c in json.loads(f.read_text("utf-8")).get("calls") or []:
-            if "model_usage" in c:
+            if c.get("engine") == "agy":
+                u = c.get("usage") or {}
+                out["agy_calls"] = out.get("agy_calls", 0) + 1
+                out["agy_tokens"] = out.get("agy_tokens", 0) + (u.get("total_tokens") or (u.get("input_tokens") or 0) + (u.get("output_tokens") or 0))
+                d = c.get("tool_attempts_denied") or {}
+                if d.get("count"):                            # 거부된 도구 시도(실행된 것 없음): 수와 이름
+                    out["agy_denied"] = out.get("agy_denied", 0) + d["count"]
+                    out["agy_denied_names"] = sorted(set(out.get("agy_denied_names", [])) | set(d.get("names") or []))
+            elif "model_usage" in c:
                 out["claude_calls"] += 1
                 out["claude_cost_usd"] += c.get("cost_usd") or 0
                 for m, u in (c.get("model_usage") or {}).items():
@@ -1649,6 +1755,7 @@ def usage_summary(run):
                 out["codex_calls"] += 1
                 out["codex_tokens"] += int((c.get("tokens_used") or "0").replace(",", ""))
     out["claude_cost_usd"] = round(out["claude_cost_usd"], 4)
+    out["cost_unknown_calls"] = out["codex_calls"] + out.get("agy_calls", 0)   # 달러를 알려 주지 않는 호출(Codex·agy): 비용 미확인
     return out
 
 
@@ -1680,7 +1787,7 @@ def render_report(run, res, rounds_info):
     inp = s["input"]
     L = ["---", "type: report", "status: draft", f'created: "{today()}"', "author: claude (scripts/paper_run.py)",
          f"run_id: {s['run_id']}", "---", "", f"# 실행 보고: {s['citekey']} ({s['run_id']})", "",
-         f"> 자동 판정 결과다. `pipeline: verified`는 스크립트(인용·쪽·형식)와 독립 {s['models']['check']['engine'].capitalize()} 검증·Spin 검토 세션의 게이트를"
+         f"> 자동 판정 결과다. `pipeline: verified`는 스크립트(인용·쪽·형식)와 {checker_name(s['models']['check']['engine'])}·Spin 검토 세션의 게이트를"
          " 통과했다는 뜻이며 사용자 검토가 아니다. `status: reviewed`는 사용자가 노트를 원문과 대조한 뒤 직접 바꿀 때만 생긴다"
          "(이 실행은 draft만 쓴다).", "", "## 1. 결과", "", "| 항목 | 값 |", "|---|---|",
          f"| 명령 | {s['command']} |", f"| 입력 | {cell(inp.get('note') or inp.get('given'))} |",
@@ -1693,12 +1800,17 @@ def render_report(run, res, rounds_info):
          *([f"| 모델 설정 경고 | {cell('; '.join(s['model_warnings']))} |"] if s.get("model_warnings") else []),
          f"| 모델 사용량 | Claude 호출 {res['usage']['claude_calls']}회(표시 비용 ${res['usage']['claude_cost_usd']}), " +
          ", ".join(f"{m} 입력 {u['in']}·출력 {u['out']}" for m, u in res["usage"]["claude_model_usage"].items()) +
-         f"; Codex 호출 {res['usage']['codex_calls']}회, tokens used {res['usage']['codex_tokens']} |",
+         f"; Codex 호출 {res['usage']['codex_calls']}회, tokens used {res['usage']['codex_tokens']}" +
+         ("(비용 미확인)" if res["usage"]["codex_calls"] else "") +
+         (f"; Gemini(agy) 호출 {res['usage']['agy_calls']}회, 토큰 {res['usage']['agy_tokens']}(비용 미확인)" if res["usage"].get("agy_calls") else "") +
+         (f", 거부된 도구 시도 {res['usage']['agy_denied']}회({cell(', '.join(res['usage']['agy_denied_names']))}, 실행된 것 없음)"
+          if res["usage"].get("agy_denied") else "")
+         + " |",
          f"| CLI | {cell(s['versions'])} |",
+         *([f"| agy 판 경고 | {cell(s['versions']['agy'])} ≠ 시험한 판 {'.'.join(map(str, agy_cli.TESTED))}(실행은 막지 않음. 출력 꼴이 바뀌면 감사가 실패로 잡는다) |"]
+           if agy_untested(s["versions"].get("agy")) else []),
          "| 실행 코드 | " + "; ".join(f"{c['at']} paper_run.py sha256 {c['paper_run.py'][:12]}" for c in s.get("code_runs", []))
-         + " |", "",
-         "Claude 사용 모델 목록의 haiku는 독해·검토 출력을 내지 않는다(출력 토큰 수십 개). 도구 없는 1단어 시험 호출에서도 나타나 "
-         "Claude CLI 내부 처리로 보인다 [추정]. 노트·검토 출력은 요청 모델이 냈다(위 출력 토큰).", ""]
+         + " |", "", *haiku_note(s["models"], res["usage"])]
     if inp.get("note"):
         L += [f"원래 노트는 읽기만 했다: sha256 {inp['note_sha256'][:12]}(실행 시작) — 끝난 뒤 다시 확인한 값은 state.json "
               "`result.input_unchanged`.", ""]
@@ -1725,6 +1837,7 @@ def render_report(run, res, rounds_info):
     L += [f"| {n} | {st['status']} | {st['attempts']} | {st.get('started', '')} | {st.get('ended', '')} |"
           for n, st in s["stages"].items() if n != "finalize"]
     L += ["", "## 5. 독립 검증의 입력 분리 증거", "",
+          f"- 명령 규칙(state `command_rule`): `{cell(ind.get('command_rule'))}`",
           f"- 1단계 작업 폴더 파일: {cell(ind.get('workdir_files'))}",
           f"- 1단계 프롬프트 sha256 {str(ind.get('prompt_sha256'))[:12]}, 프롬프트·작업 폴더에 노트 표 행 없음 "
           f"(대조한 노트: {cell(ind.get('notes_checked_absent'))})",
@@ -1732,11 +1845,36 @@ def render_report(run, res, rounds_info):
           f"{ind.get('run_notes_at_lock')}",
           *([f"- 검증 엔진 Claude(작성 {ind.get('writer_engine')}): 도구 {cell(ind.get('tools'))}, 세션 {cell(ind.get('session'))}",
              f"- 1단계 프롬프트 구성(verifier.md + 블록): {cell(ind.get('prompt_parts'))}"]
-            if ind.get("engine") == "claude" else [f"- Codex 실행 명령: {cell(ind.get('commands'))}"]),
+            if ind.get("engine") == "claude" else
+            [f"- {checker_label(run.role('check'))}(작성 {ind.get('writer_engine')}): 독립 검증(agy·Gemini) — 거부 규칙 + 출력 감사, 답한 모델 미확인. "
+             f"보장 수준: {cell(ind.get('assurance'))}",
+             f"- 거부 규칙·감사 {cell(ind.get('tools'))}, 모델 {cell(ind.get('model'))}, 대화 {cell(ind.get('session'))}",
+             f"- 1단계 프롬프트 구성(verifier.md + 블록): {cell(ind.get('prompt_parts'))}"]
+            if ind.get("engine") == "agy" else [f"- Codex 실행 명령: {cell(ind.get('commands'))}"]),
           f"- 한계: {ind.get('limit')}", "", "## 6. 파일", "",
           f"- 실행 기록: {rel(run.dir)}/ (state.json, steps/, prompts/, raw/, notes/, verify/, logs/)",
           f"- 상태 확인: `{run_hint('status', s['run_id'])}`", ""]
     return "\n".join(L)
+
+
+def haiku_note(models, usage):
+    """report 1절의 haiku 안내를 실제 역할에 맞게: haiku를 요청한 Claude 줄이 있으면 그 사실, 요청하지 않았는데 Claude 사용 목록에
+    있으면 보조 호출 안내, 둘 다 아니면 없음."""
+    asked = [label for label, r in (("작성", models["write"]), ("검증", models["check"]))
+             if r["engine"] == "claude" and "haiku" in str(r.get("model"))]
+    if asked:
+        return [f"haiku는 이 실행의 {'·'.join(asked)} 요청 모델이다(그 줄의 출력은 haiku가 냈다. 출력 토큰은 위 사용량).", ""]
+    if any("haiku" in m for m in usage.get("claude_model_usage") or {}):
+        return ["Claude 사용 모델 목록의 haiku는 독해·검토 출력을 내지 않는다(출력 토큰 수십 개). 도구 없는 1단어 시험 호출에서도 나타나 "
+                "Claude CLI 내부 처리로 보인다 [추정]. 노트·검토 출력은 요청 모델이 냈다(위 출력 토큰).", ""]
+    return []
+
+
+def checker_name(engine):
+    """report 머리의 검증 이름. Claude·Codex는 이 기능 전과 같은 글, agy는 보장 수준을 함께 쓴다."""
+    if engine == "agy":
+        return "독립 검증(agy·Gemini, 거부 규칙 + 출력 감사, 답한 모델 미확인)"
+    return f"독립 {engine.capitalize()} 검증"
 
 
 def status_report(run):
@@ -1877,7 +2015,7 @@ def do_explain(run, pages_txt):
         attempt_log.append({"at": now(), "attempt": attempt, "pass": not errors, "errors": len(errors),
                             "error_kinds": kinds, "model_seconds": round((meta.get("duration_ms") or 0) / 1000, 1),
                             "wall_seconds": rec["wall_seconds"], "cost_usd": meta.get("cost_usd"),
-                            "check": rec["check"]["path"]})
+                            "cost_unknown": meta.get("cost_usd") is None, "check": rec["check"]["path"]})
         run.save()
         if not errors:
             path = write_final(run.p("notes", "explain.md"), text)
@@ -1915,7 +2053,8 @@ def do_explain_finalize(run, ex, src, pages_txt):
               "wall_seconds_since_created": round((datetime.datetime.now() - created).total_seconds()),
               "attempts_log": [{"attempt": c["attempt"], "pass": c["check"]["pass"], "errors": c["check"]["errors"],
                                 "model_seconds": round((c.get("duration_ms") or 0) / 1000, 1),
-                                "wall_seconds": c.get("wall_seconds"), "cost_usd": c.get("cost_usd")} for c in ex["calls"]],
+                                "wall_seconds": c.get("wall_seconds"), "cost_usd": c.get("cost_usd"),
+                                "cost_unknown": c.get("cost_usd") is None} for c in ex["calls"]],
               "cost_usd": round(sum((c.get("cost_usd") or 0) for c in ex["calls"]), 4),
               "wall_seconds": round(sum((c.get("wall_seconds") or 0) for c in ex["calls"]), 1)}
     s["output_files"] = [{"label": "해설 노트", "path": str(final), "sha256": result["note_sha256"]}]
@@ -2256,25 +2395,30 @@ def _reap_note(r):
     return msg
 
 
-def run_cmd_bounded(argv, cwd, stdin_text, log_path, timeout, max_out, max_err):
+def run_cmd_bounded(argv, cwd, stdin_text, log_path, timeout, max_out, max_err, env=None, partial=None, log_stdout=True):
     """run_cmd와 같은 일을 하되(번역 전용) stdout은 max_out, stderr는 max_err바이트까지만 메모리·로그에 받는다.
     넘으면 곧바로 하위 프로세스를 끝내고 로그에 잘림을 적은 뒤 output_too_large로 멈춘다. → (종료 코드, stdout, stderr)
     하위 프로세스(CLI)는 새 세션·프로세스 그룹으로 띄우고, 출력 상한·시간 초과·취소(SIGTERM →
     KeyboardInterrupt)로 끝낼 때 _reap_cli_tree로 그룹과 자손까지 신원을 확인해 회수한다. 남은 프로세스는 log·오류 사유(취소는
     stderr)에 적는다. 정상 종료 뒤 자손이 파이프를 쥐고 있으면(읽기 스레드가 끝나지 않으면) 같은 방법으로 회수한다. 웹 취소는
-    paper_run 그룹에 SIGTERM을 보내고 paper_run이 이 함수에서 CLI 그룹을 끝낸다(웹도 취소 직전에 기록한 자손을 신원 확인 뒤 정리)."""
+    paper_run 그룹에 SIGTERM을 보내고 paper_run이 이 함수에서 CLI 그룹을 끝낸다(웹도 취소 직전에 기록한 자손을 신원 확인 뒤 정리).
+    env: 하위 프로세스 환경(agy만 자동 업데이트 끔을 넘긴다). None이면 지금 환경(이 기능 전과 같다).
+    partial: dict를 주면 받는 버퍼(out·err bytearray)를 그 자리에 걸어 둔다(agy만: 예외로 끝나도 받은 데까지 읽어 대화를 지운다).
+    log_stdout False(agy /hooks만): stdout 원문은 메모리에만 두고 실행 기록에는 바이트 수·sha256만 쓴다(전역 훅 명령 글이 디스크에 남지 않게)."""
     import threading
     t0 = time.time()
     shown = [a if len(a) < 300 else f"<{len(a)}자>" for a in argv]
     try:
         p = paper_os.popen_tree(paper_os.command_argv(argv), cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE)
+                                stderr=subprocess.PIPE, env=env)
     except FileNotFoundError:
         raise StageError("cli_missing", cli_missing(argv[0]))
     except ValueError as e:                                  # .cmd로 설치된 CLI에 넘길 수 없는 글자
         raise StageError("input", str(e))
     caps, bufs, total, over = {"out": max_out, "err": max_err}, {"out": bytearray(), "err": bytearray()}, \
         {"out": 0, "err": 0}, threading.Event()
+    if partial is not None:
+        partial.update(bufs)
 
     def pump(stream, key):
         try:
@@ -2336,6 +2480,8 @@ def run_cmd_bounded(argv, cwd, stdin_text, log_path, timeout, max_out, max_err):
             stream.close()
     note = _reap_note(reaped) + (f" · 읽기 스레드가 끝나지 않음({', '.join(stuck)})" if stuck else "")
     out, err = _cap_text(bufs["out"], caps["out"], total["out"]), _cap_text(bufs["err"], caps["err"], total["err"])
+    if not log_stdout:
+        out = f"(원문을 쓰지 않음: 받은 {len(bufs['out'])}바이트, sha256 {hashlib.sha256(bytes(bufs['out'])).hexdigest()})"
     paper_os.write_text(log_path, f"$ {shown}\n# cwd {cwd}\n# rc {p.returncode} sec {time.time() - t0:.0f}"
                               f"{f' timeout {timeout}s' if timed_out else ''}\n# 받는 상한 stdout {max_out} stderr {max_err}바이트\n"
                               f"{f'# {note}' + chr(10) if note else ''}"
@@ -2475,13 +2621,17 @@ def _translate_call(run, name, chunk_k, attempt, prompt):
     entry = _new_attempt(run, chunk_k, attempt)
     try:
         caps = (lim["max_cli_stdout_bytes"], lim["max_cli_stderr_bytes"])
-        meta = (call_claude_bounded(prompt, work, log, role["model"], timeout, caps=caps, **effort_kw(role)) if role["engine"] == "claude"
-                else call_codex_text(prompt, work, log, role["model"], role["effort"], timeout, caps))   # Codex: 비용 미확인, 호출 수 상한만
+        engine = known_engine(role["engine"])
+        meta = (call_claude_bounded(prompt, work, log, role["model"], timeout, caps=caps, **effort_kw(role)) if engine == "claude"
+                else call_codex_text(prompt, work, log, role["model"], role["effort"], timeout, caps) if engine == "codex"
+                else call_agy(prompt, work, log, role["model"], role["effort"], timeout, caps))   # Codex·agy: 비용 미확인, 호출 수 상한만
         text = meta.pop("text")
         nbytes = len(text.encode("utf-8"))
         entry.update(model_seconds=round((meta.get("duration_ms") or 0) / 1000, 1), cost_usd=meta.get("cost_usd"),
                      cost_unknown=meta.get("cost_usd") is None, output_bytes=nbytes,
-                     wall_seconds=round(time.monotonic() - t0, 1), **({"tokens_used": meta["tokens_used"]} if meta.get("tokens_used") else {}))
+                     wall_seconds=round(time.monotonic() - t0, 1), **({"tokens_used": meta["tokens_used"]} if meta.get("tokens_used") else {}),
+                     **({"usage": meta.get("usage"), "engine": "agy", "tool_attempts_denied": meta.get("tool_attempts_denied")}
+                        if engine == "agy" else {}))
         run.save()
         raw = next_free(run.p("raw"), name, ".txt")
         over = nbytes > lim["max_output_bytes"]
@@ -2619,7 +2769,7 @@ def render_translation_md(doc):
     """번역 JSON → 사람이 읽는 Markdown(<citekey>-ko.md). 모든 비신뢰 글은 md_escape를 거친다."""
     fm = ["---", "type: source", "kind: paper-translation", f"citekey: {json.dumps(doc['citekey'], ensure_ascii=False)}",
           f"title: {json.dumps(doc['title'], ensure_ascii=False)}", f"pdf: {json.dumps(doc['pdf'], ensure_ascii=False)}",
-          f"pages: {doc['pages']}", "agent: claude", f"model: {json.dumps(doc['model'], ensure_ascii=False)}",
+          f"pages: {doc['pages']}", f"agent: {doc.get('agent') or 'claude'}", f"model: {json.dumps(doc['model'], ensure_ascii=False)}",
           f'created: "{doc["created"]}"', f"source_run: {json.dumps(doc['run_id'])}", "check: passed", "status: draft",
           "---", ""]
     out = fm + [f"# {md_escape(doc['title'])} — 한국어 번역(원문 대조)", "", TRANSLATE_BANNER, ""]
@@ -3167,12 +3317,359 @@ def call_codex_text(prompt, workdir, log_path, model, effort, timeout, caps=CODE
     return meta | {"session_id": None, "cost_usd": None, "duration_ms": None}
 
 
+AGY_CHECKED = {}                                           # (설정 sha256, 판) → 사전 확인 결과. 프로세스마다 1회(번역 덩어리가 여럿이어도)
+AGY_VERSION = {}                                           # 명령 → agy --version(프로세스마다 1회)
+
+
+def agy_on():
+    """settings.yaml의 agy_command가 있는가(비면 꺼짐: 고를 수 없고 부르지 않는다)."""
+    return bool(SETTINGS["agy_command"])
+
+
+def agy_version():
+    """agy --version(프로세스마다 1회). 로그는 끝나면 지워지는 임시 폴더로(--log-file은 다른 agy 실행처럼 맨 앞)."""
+    import tempfile
+    cmd = SETTINGS["agy_command"]
+    if cmd not in AGY_VERSION:
+        try:
+            with tempfile.TemporaryDirectory(prefix="paper-agy-version-", ignore_cleanup_errors=True) as t:   # 지우기 실패가 읽은 판을 덮지 않게
+                AGY_VERSION[cmd] = paper_os.cli_version(cmd, 20, agy_cli.env(), ("--log-file", str(Path(t) / "agy-version.log"), "--version"))
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            AGY_VERSION[cmd] = f"확인 실패: {e}"
+    return AGY_VERSION[cmd]
+
+
+def agy_untested(version):
+    """기록된 agy 판 글 → 시험한 판(agy_cli.TESTED)과 다르거나 읽지 못하면 True. agy를 쓰지 않은 run(None)은 False."""
+    if version is None:
+        return False
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)", str(version))
+    return not m or tuple(map(int, m.groups())) != agy_cli.TESTED
+
+
+def _agy_log(log_path, what):
+    return Path(log_path).with_name(f"{Path(log_path).stem}-agy-{what}.log")
+
+
+def _agy_slash(cmd, name, what, sfile, work, log_path, env, version, run_log):
+    """사전 확인 슬래시 명령 1회: `agy -p /<name> --settings <파일> --output-format json --log-file <임시 폴더>/agy-<what>.log`
+    (변경 기록 1.5.x: 턴·쿼터·대화 없음) → (종료 코드, stdout, stderr). 출력이 모델 턴의 흔적(agy_cli.turn_started)이면 그 대화를
+    ID로 지우고 tool_used로 멈춘다(실제 시험 T0: 설정의 disableSlashCommands 때문에 슬래시 명령이 턴이 됐다. 판이 바뀌어도 대화가
+    남지 않게). 시간 초과·출력 상한·취소로 끝나도 본 호출처럼 받은 데까지 보고 바깥의 검증된 UUID만 지운 뒤 원래 사유로 다시 올린다
+    (ID를 받기 전이면 '정리 안 함'과 사유). 그 정리 결과는 본 호출과 같은 <log>-agy-conversation.json에 stage what으로 남긴다
+    (취소는 예외에 글을 붙일 수 없어서. 기록을 못 쓰면 stderr 한 줄, 원래 예외는 그대로). run_log: 출력 전문이 들어가는 실행 기록."""
+    label = f"agy 사전 확인(/{name})"
+    argv = [cmd, "-p", f"/{name}", "--settings", str(sfile), "--output-format", "json",   # --disable-slash-commands를 주면 프롬프트로 간다
+            "--log-file", str(Path(sfile).with_name(f"agy-{what}.log"))]
+    got, raised = {}, None
+    try:
+        rc, out, err = run_cmd_bounded(argv, work, "", run_log, 60, 1_048_576, 65_536, env=env, partial=got,
+                                       log_stdout=name != "hooks")   # /hooks의 response에는 전역 훅 명령 글이 있다(메모리에서만 읽는다)
+    except BaseException as e:                                # 시간 초과·출력 상한·취소: 받은 데까지 보고 턴이면 그 대화만 지운 뒤 다시 올린다
+        raised = e
+        rc, out, err = None, *(bytes(got.get(k) or b"").decode("utf-8", "replace") for k in ("out", "err"))
+    turn = agy_cli.turn_started(out)
+    if raised is not None:
+        first, cid = raised, turn[0] if turn else None
+        id_why = None if cid else "턴 흔적에 대화 ID가 없음" if turn else "받은 출력에 바깥 대화 ID가 없음"
+        try:
+            c = agy_clean(cmd, cid, work, log_path, env, Path(sfile).with_name("agy-clean.log")) if cid else \
+                {"cleaned": False, "reason": f"정리 안 함: {id_why}", "brain": "안 함"}
+        except BaseException as e:                            # 정리 실패는 기록만. 단 정리 중 취소는 앞선 일반 실패보다 먼저(원래 사유는 원인 사슬에)
+            c = {"cleaned": False, "reason": f"정리 중 {type(e).__name__}: {str(e)[:120]}", "brain": "안 함"}
+            if isinstance(raised, Exception) and not isinstance(e, Exception):
+                raised = e
+        note = f" (사전 확인이 끝나지 않음{', 턴 흔적: ' + turn[1] if turn else ''}; {agy_cli.clean_note(c)})"
+        try:
+            paper_os.write_text(_agy_log(log_path, "conversation").with_suffix(".json"), json.dumps(
+                {"stage": what, "conversation_id": cid, "id_problem": id_why, **c, "ended": "exception",
+                 "error": f"{getattr(first, 'code', type(first).__name__)}"}, ensure_ascii=False, indent=2) + "\n")
+        except Exception as e:                                # 기록 실패가 원래 예외(취소 포함)를 덮지 않게
+            print(f"agy 사전 확인 정리 기록을 쓰지 못함({type(e).__name__}){note}", file=sys.stderr)
+            note += f" (대화 기록 못 씀: {type(e).__name__})"
+        if isinstance(raised, StageError):
+            raise StageError(raised.code, f"{label} — {raised.detail}{note}") from raised
+        if raised is not first:
+            raise raised from first
+        raise raised
+    if turn:
+        try:
+            c = agy_clean(cmd, turn[0], work, log_path, env, Path(sfile).with_name("agy-clean.log"))
+        except Exception as e:                                # 정리 실패가 턴 사실(tool_used)을 가리지 않게. 취소는 그대로 올린다
+            c = {"cleaned": False, "reason": f"정리 중 {type(e).__name__}: {str(e)[:120]}", "brain": "안 함"}
+        raise StageError("tool_used", f"{label}이 슬래시 명령으로 처리되지 않고 모델 턴이 됨({turn[1]}) — 본 호출을 "
+                         f"하지 않았다({agy_cli.clean_note(c)}, 판 {version}) log={Path(run_log).name}")
+    return rc, out, err
+
+
+def agy_preflight(cmd, sfile, ssha, version, work, log_path, env):
+    """모델을 부르기 전 1회: _agy_slash(/permissions)로 거부 규칙 6개가 유효한지 본다. 아니거나 꼴을 알아보지 못하거나 stderr 줄이
+    있으면 tool_used(검증 줄은 independence)로 멈춘다(본 호출을 하지 않음). 캐시는 (설정 sha256, 판)마다 1회다.
+    호출마다의 실제 설정 파일 확인과 /hooks 확인(agy_hooks_check)은 call_agy가 따로 한다."""
+    key = (ssha, version)
+    if key in AGY_CHECKED:
+        return AGY_CHECKED[key]
+    rc, out, err = _agy_slash(cmd, "permissions", "preflight", sfile, work, log_path, env, version, _agy_log(log_path, "preflight"))
+    try:
+        found, shape_why = agy_cli.deny_rules(out), ""
+    except (ValueError, RecursionError) as e:
+        found, shape_why = None, f"({str(e)[:120]})" if str(e) else ""
+    missing = [r for r in agy_cli.DENY if found is None or r not in found]
+    why = agy_cli.failure(rc, {}, err) if rc != 0 else None
+    if why:                                                   # 로그인·한도·시간 초과는 그 코드로(고칠 곳을 알려 준다). 나머지는 아래 tool_used
+        e = StageError(why[0], why[1]) if why[0] else call_error(why[1], "agy", "-")
+        if e.code in ("not_logged_in", "usage_limit", "model_timeout"):
+            raise StageError(e.code, f"agy 사전 확인(/permissions) 실패 — {e.detail}")
+    noise = agy_cli.stderr_noise(err)                        # 종료 0이어도 무시·경고 줄이 있으면 규칙이 먹었다고 보지 않는다
+    if rc != 0 or missing or noise:
+        raise StageError("tool_used", f"agy 사전 확인(/permissions) 실패: 거부 규칙이 유효한지 확인하지 못해 모델을 부르지 않았다(rc={rc}, "
+                         f"{'출력 꼴을 알아보지 못함' + shape_why if found is None else f'빠진 규칙 {missing}'}"
+                         f"{f', stderr 줄 {len(noise)}개: {noise[0][:120]}' if noise else ''}, 판 {version}, 시험한 판 "
+                         f"{'.'.join(map(str, agy_cli.TESTED))}) log={_agy_log(log_path, 'preflight').name}")
+    changed = agy_settings_problem(sfile, ssha)              # 확인한 파일이 그 sha256일 때만 캐시에 넣는다(바뀐 파일로 본 결과가 남지 않게)
+    if changed:
+        raise StageError("tool_used", f"agy 사전 확인 중 세션 설정 파일이 바뀜: {changed} — 결과를 쓰지 않고 모델을 부르지 않았다")
+    AGY_CHECKED[key] = {"rules": list(agy_cli.DENY), "at": now(), "version": version}
+    return AGY_CHECKED[key]
+
+
+def agy_hooks_check(cmd, sfile, work, log_path, env, version):
+    """모델을 부르기 전 매 호출(작업 폴더마다 경로가 달라 캐시하지 않음, N2): _agy_slash(/hooks, 같은 작업 폴더·같은 --settings,
+    턴 0 보호)로 우리 두 훅이 그 작업 폴더의 hooks.json에서 우리가 쓴 그대로 실렸는지 본다(agy_cli.hooks_problem). 아니면
+    tool_used([hooks_precheck_failed], 본 호출 없음). response(사람용 글)에는 전역 훅 명령 글이 들어 있어 남기지 않는다: stdout은
+    메모리에서만 읽고(실행 기록에는 바이트 수·sha256만), 오류 글에는 다른 칸의 이름만 넣는다. → {"checked", "other_hooks": 우리 것 밖 훅 묶음 수}."""
+    rc, out, err = _agy_slash(cmd, "hooks", "hooks", sfile, work, log_path, env, version, Path(sfile).with_name("agy-hooks-run.log"))
+    why = agy_cli.failure(rc, {}, err) if rc != 0 else None
+    if why:                                                   # 로그인·한도·시간 초과는 그 코드로. 나머지는 아래 tool_used
+        e = StageError(why[0], why[1]) if why[0] else call_error(why[1], "agy", "-")
+        if e.code in ("not_logged_in", "usage_limit", "model_timeout"):
+            raise StageError(e.code, f"agy 사전 확인(/hooks) 실패 — {e.detail}")
+    try:
+        problems, others = agy_cli.hooks_problem(agy_cli.slash_data(out, "hooks"), work) if rc == 0 else ([], None)
+    except (ValueError, RecursionError) as e:
+        problems, others = [f"출력 꼴을 알아보지 못함({str(e)[:120]})"], None
+    noise = agy_cli.stderr_noise(err)
+    if rc != 0 or problems or noise:
+        raise StageError("tool_used", f"[hooks_precheck_failed] agy 사전 확인(/hooks) 실패: 모든 도구 거부 훅이 우리가 쓴 그대로 실렸는지 "
+                         f"확인하지 못해 모델을 부르지 않았다(rc={rc}{', ' + '; '.join(problems)[:300] if problems else ''}"
+                         f"{f', stderr 줄 {len(noise)}개: {noise[0][:120]}' if noise else ''}, 판 {version})")
+    return {"checked": "/hooks에 우리 훅 2개(출처·동작·시간이 쓴 그대로)", "other_hooks": others}
+
+
+def agy_hook_selfcheck(work, env):
+    """훅 스크립트 단독 확인(N3, 모델 호출 전): deny.sh·alive.sh를 빈 stdin으로 1번씩 → 종료 0이고 stdout이 글자까지
+    agy_cli.HOOK_DENY_OUT·{}여야 하고, 기록(deny.log·alive.log)이 각 1줄 생겨야 한다(기록이 안 되면 본 호출 뒤 표식·줄 수 확인이
+    거짓 실패가 된다). 아니면 tool_used([hook_selfcheck_failed], 훅은 실행 오류 때 fail-open이라 부르지 않는다). 확인으로 생긴 기록 줄은 지운다."""
+    for name, want in (("deny.sh", agy_cli.HOOK_DENY_OUT), ("alive.sh", "{}")):
+        try:
+            p = subprocess.run([str(work / name)], input=b"", capture_output=True, timeout=agy_cli.HOOK_TIMEOUT, cwd=work, env=env)
+            rc, so = p.returncode, p.stdout.decode("utf-8", "replace")
+        except (OSError, subprocess.SubprocessError) as e:
+            rc, so = None, type(e).__name__
+        if (rc, so) != (0, want):
+            raise StageError("tool_used", f"[hook_selfcheck_failed] agy 훅 스크립트 {name} 단독 확인 실패(rc {rc}, stdout {so[:80]!r}, "
+                             f"기대 {want!r}) — 모델을 부르지 않았다")
+    try:
+        logged = (agy_cli.log_lines(work / "deny.log", "deny"), agy_cli.log_lines(work / "alive.log", "alive"))
+    except OSError:
+        logged = (None, None)
+    if logged != (1, 1):
+        raise StageError("tool_used", f"[hook_selfcheck_failed] agy 훅 스크립트의 기록이 1줄씩 생기지 않음(deny.log {logged[0]}, "
+                         f"alive.log {logged[1]}) — 모델을 부르지 않았다")
+    agy_cli.clear_hook_logs(work)
+
+
+def agy_settings_problem(sfile, ssha):
+    """세션 설정 파일이 우리가 쓴 그대로인지 → 문제 글 또는 None(일반 파일이고 sha256이 같음)."""
+    p = Path(sfile)
+    if p.is_symlink() or not p.is_file():
+        return "없거나 일반 파일이 아님"
+    got = sha(p)
+    return None if got == ssha else f"내용이 바뀜(sha256 {got[:12]} ≠ {ssha[:12]})"
+
+
+def agy_clean(cmd, cid, work, log_path, env, cli_log):
+    """그 대화만 ID로 지운다(agy_cli.clean: `agy --log-file <cli_log> conversations clean --yes <id>`, 같은 작업 폴더). 지우면 같은 ID의
+    brain 폴더도 지운다. 실패해도 멈추지 않고 이유를 돌려준다 → {"cleaned", "reason", "brain"}."""
+    def run(argv):
+        rc, out, err = run_cmd_bounded(argv, work, "", _agy_log(log_path, "clean"), 60, 65_536, 65_536, env=env)
+        return rc, err or out
+    try:
+        return agy_cli.clean(cmd, cid, cli_log, run)
+    except StageError as e:
+        return {"cleaned": False, "reason": f"{e.code}: {e.detail[:200]}", "brain": "안 함(대화를 지우지 못함)"}
+
+
+def call_agy(prompt, workdir, log_path, model, effort, timeout, caps=CODEX_TEXT_CAPS):
+    """Gemini(agy) 1회(7줄 공통, 계획서 2장). → call_claude와 같은 키(cost_usd None) + engine·audit·대화 지우기 등 증거.
+    - 꺼짐(agy_command 빈 글)이면 cli_missing, Windows면 agy_unsupported_platform(훅 스크립트가 POSIX sh). 모델·강도는 paper_models
+      목록만(slug = 계열-강도, --effort는 주지 않음).
+    - 호출마다 시스템 임시 폴더(실제 경로로 풂)에 작업 폴더와 세션 설정 파일(agy_cli.SETTINGS)을 두고, 모든 agy 실행에 자동 업데이트 끔.
+      임시 폴더의 모든 상위에 .git이 있으면 부르기 전에 tool_used(TMPDIR을 git 밖으로).
+    - 모든 도구 거부 훅(N1~N6, 2026.12.13.): 작업 폴더에 .agents/hooks.json·deny.sh·alive.sh(agy_cli.hook_files, 경로 글자가 안전하지
+      않으면 [hook_path_unsafe])를 쓰고 sha256·권한 비트를 기억한다 → 스크립트 단독 확인([hook_selfcheck_failed]) → /permissions(캐시) →
+      /hooks로 우리 훅이 그대로 실렸는지([hooks_precheck_failed]) → 훅 파일이 쓴 그대로인지(A9) → 훅 기록을 비우고 본 호출 → 표식 alive.log ≥ 1줄
+      ([hook_marker_missing]), deny.log 줄 수 = 훅 거부 tool 단계 수([hook_count_mismatch]), 작업 폴더에는 우리가 쓴 파일만(A9).
+      모두 tool_used(검증 줄은 independence)이고 본 호출 전의 확인은 모델을 부르지 않는다. 도구 시도가 모두 거부로 끝났으면 답을 받고
+      시도 수·이름을 tool_attempts_denied로 남긴다(실행된 도구 없음).
+    - 세션 설정 파일은 본 호출 직전(바뀌었으면 부르지 않음)과 종료 뒤(바뀌었으면 답을 쓰지 않음)에 일반 파일·sha256을 본다.
+      기록하는 settings_sha256은 본 호출이 받은 그 파일의 값이다.
+    - 프롬프트는 stdin stream-json 한 줄(인자 길이 한계 없음). 출력은 run_cmd_bounded(상한·자손 회수·취소).
+    - 메시지 글(LEAD 포함)의 UTF-8 바이트가 agy_cli.MAX_INPUT_BYTES를 넘으면 agy를 하나도 부르기 전에 input(agy는 긴 입력을 알리지 않고
+      자른다, D1). 임시 폴더·훅 파일도 만들지 않는다.
+    - 실패 판정은 종료 코드·stderr·AGY_ERROR·result의 status·error·finished_reason만(답 글은 보지 않음): usage_limit·model_timeout·
+      not_logged_in·model_unavailable·model_call_failed. 성공이어도 감사(A1~A8)·작업 폴더(A9, 부르는 쪽 workdir 포함)·설정 파일이
+      어긋나면 tool_used, 빈 답(A10)은 model_call_failed. 답은 쓰지 않는다.
+    - 끝나면(시간 초과·출력 상한·취소 예외 포함) init에서 검증한 그 대화만 ID로 지운다. ID가 없거나 뒤 사건과 다르면 지우지 않는다.
+      결과는 <log>-agy-conversation.json에 남기고, 정리·확인·기록 실패는 원래 실패 사유를 가리지 않는다(정리의 일반 예외는 clean_error로
+      남기고 감사까지 본다. 감사가 통과하면 답을 받는다. 정리 중 취소만은 앞선
+      일반 실패보다 먼저 올리고 원래 사유는 기록과 원인 사슬에 남는다). 대화를 지우면 같은 ID의 brain 폴더도 지운다(agy_cli.remove_brain).
+      agy 로그(모든 agy 실행의 --log-file)는 임시 폴더에 두고 본 호출 로그의 크기·sha256만 남긴다.
+    - 한계: 설정 파일을 본 호출 중에 바꿨다가 끝나기 전에 되돌리면 sha256 확인으로는 못 잡는다(init의 permission_mode·감사가 함께 본다)."""
+    import os
+    import tempfile
+    if not agy_on():
+        raise StageError("cli_missing", cli_missing("agy"))
+    unsupported = paper_models.platform_problem({"agy": "agy"})
+    if unsupported:
+        raise StageError(paper_models.UNSUPPORTED, f"{unsupported} — 모델을 부르지 않았다")
+    if model not in paper_models.AGY or effort not in paper_models.lists("explain", "agy")["efforts"]:
+        raise StageError("input", f"agy 모델·강도가 목록 밖이다: {str(model)[:40]!r} {str(effort)[:20]!r}")
+    size = agy_cli.input_bytes(prompt)
+    if size > agy_cli.MAX_INPUT_BYTES:                       # 판 확인·훅 파일·사전 확인보다 앞(agy 실행 0회)
+        raise StageError("input", f"agy 입력 {size:,}바이트가 상한 {agy_cli.MAX_INPUT_BYTES:,}바이트를 넘는다. 글을 줄이거나 다른 엔진을 "
+                         "고르세요. agy는 긴 입력을 알리지 않고 자릅니다 — 모델을 부르지 않았다")
+    slug, cmd, env, workdir = f"{model}-{effort}", SETTINGS["agy_command"], agy_cli.env(), Path(workdir)
+    if any(workdir.iterdir()):
+        raise StageError("internal_error", f"agy 작업 폴더가 비어 있지 않다: {workdir.name}")
+    with tempfile.TemporaryDirectory(prefix="paper-agy-") as t:
+        paper_os.trust(t)
+        t = Path(os.path.realpath(t))                         # agy는 실제 경로로 본다(init.cwd·/hooks 출처). 훅 명령·비교도 같은 경로로
+        inside = agy_cli.git_dir(t)
+        if inside:
+            raise StageError("tool_used", f"agy 임시 작업 폴더가 git 저장소 안이다({inside}). 시스템 임시 폴더(TMPDIR·TEMP)를 git 밖으로 "
+                             "바꾼다 — 모델을 부르지 않았다")
+        work, sfile, cli_log = t / "work", t / "agy-settings.json", t / "agy-cli.log"
+        work.mkdir()
+        paper_os.write_text(sfile, agy_cli.settings_json())
+        try:
+            files = agy_cli.hook_files(work)
+        except ValueError as e:
+            raise StageError("tool_used", f"[hook_path_unsafe] agy 훅 명령에 넣을 작업 폴더 경로가 안전하지 않다: {e}. 시스템 임시 폴더"
+                             "(TMPDIR)를 영문·숫자·/._- 경로로 바꾼다 — 모델을 부르지 않았다") from e
+        (work / ".agents").mkdir()
+        for rel, text in files.items():
+            paper_os.write_text(work / rel, text)
+        for name in ("deny.sh", "alive.sh"):
+            os.chmod(work / name, 0o755)
+        written = {rel: agy_cli.file_state(work / rel) for rel in files}   # sha256·권한 비트(스크립트 755)
+        agy_hook_selfcheck(work, env)
+        ssha, version = sha_text(agy_cli.settings_json()), agy_version()
+        pre = agy_preflight(cmd, sfile, ssha, version, work, log_path, env)
+        hooks = agy_hooks_check(cmd, sfile, work, log_path, env, version)
+        before = agy_settings_problem(sfile, ssha)
+        if before:
+            raise StageError("tool_used", f"agy 세션 설정 파일 확인 실패(본 호출 직전): {before} — 모델을 부르지 않았다")
+        try:
+            moved = agy_cli.work_problem(work, written)
+        except OSError as e:
+            moved = [f"확인하지 못함({type(e).__name__})"]
+        if moved:                                             # 단독 확인·사전 확인 뒤에 훅 파일의 내용·권한이 바뀌었으면 부르지 않는다
+            raise StageError("tool_used", f"A9 agy 작업 폴더가 본 호출 직전에 쓴 그대로가 아님 {moved[:5]} — 모델을 부르지 않았다")
+        agy_cli.clear_hook_logs(work)                         # 사전 확인에서 생긴 줄이 본 호출의 표식으로 세지 않게
+        argv = [cmd, "--input-format", "stream-json", "--output-format", "stream-json", "--settings", str(sfile), "--model", slug,
+                "--sandbox", "--disable-slash-commands", "--print-timeout", f"{max(1, timeout - 15)}s", "--log-file", str(cli_log)]
+        got, raised, rc = {}, None, None
+        try:
+            rc, out, err = run_cmd_bounded(argv, work, agy_cli.stdin_line(prompt), log_path, timeout, *caps, env=env, partial=got)
+        except BaseException as e:                            # 시간 초과·출력 상한·취소: 받은 데까지 보고 그 대화만 지운 뒤 다시 올린다
+            raised = e
+            out, err = (bytes(got.get(k) or b"").decode("utf-8", "replace") for k in ("out", "err"))
+        first = raised
+        evs, bad = agy_cli.events(out)
+        init, result = agy_cli.parts(evs)
+        cid, cid_why = agy_cli.conversation_id(evs)
+        try:
+            cleaned = agy_clean(cmd, cid, work, log_path, env, t / "agy-clean.log") if cid else \
+                {"cleaned": False, "reason": f"정리 안 함: {cid_why}", "brain": "안 함"}
+        except BaseException as e:                            # 정리 실패는 기록만 하고 원래 사유·감사를 먼저 본다. 단 취소는 일반 실패보다 먼저
+            cleaned = {"cleaned": False, "reason": f"정리 중 {type(e).__name__}: {str(e)[:120]}", "brain": "안 함",
+                       "clean_error": f"{type(e).__name__}: {str(e)[:120]}"}
+            if not isinstance(e, Exception) and (raised is None or isinstance(raised, Exception)):
+                raised = e
+        try:
+            after = agy_settings_problem(sfile, ssha)
+            left = agy_cli.work_problem(work, written) + sorted(p.name for p in workdir.iterdir())
+            alive, denies = agy_cli.log_lines(work / "alive.log", "alive"), agy_cli.log_lines(work / "deny.log", "deny")
+            logf = {"bytes": cli_log.stat().st_size, "sha256": sha(cli_log)} if cli_log.is_file() else None
+        except OSError as e:                                  # 확인하지 못하면 바뀐 것으로 본다(원래 예외를 가리지 않게)
+            after, left, logf, alive, denies = f"확인하지 못함({type(e).__name__})", [], None, None, None
+    note = f" ({agy_cli.clean_note(cleaned)})"
+    shown = lambda n: n if len(n) <= 80 else f"{n[:80]}…(+{len(n) - 80}자)"   # noqa: E731  표시만 줄인다(비교·기록은 원문 전체)
+    loose = [f"{shown(t['tool_name'])}@{t['step_index']}:{t['state']}" for t in agy_cli.tool_steps(evs) if not t["denied"]]
+    tools_note = f" (거부로 끝나지 않은 tool 단계 {loose[:5]}: 도구가 실행됐을 수 있다)" if loose else ""   # 감사 전에 끝나는 실패에도 흔적을 남긴다
+    try:
+        paper_os.write_text(_agy_log(log_path, "conversation").with_suffix(".json"), json.dumps(
+            {"conversation_id": cid, "id_problem": cid_why, **cleaned, "ended": "exception" if first else "returned",
+             "error": f"{getattr(first, 'code', type(first).__name__)}" if first else None}, ensure_ascii=False, indent=2) + "\n")
+    except OSError as e:
+        if raised is None:
+            raise
+        note += f" (대화 기록 못 씀: {type(e).__name__})"
+    if raised is not None:
+        if isinstance(raised, StageError):
+            raise StageError(raised.code, raised.detail + note + tools_note) from raised
+        if first is not None and first is not raised:         # 정리 중 취소: 원래 사유를 원인으로 잇는다
+            raise raised from first
+        raise raised
+    why = agy_cli.failure(rc, result, err)
+    if why:
+        code, detail = why
+        e = StageError(code, detail) if code else call_error(detail, "agy", slug)   # 분류는 사유 글만으로(지움 여부 글이 섞이지 않게)
+        if rc or result or e.code != "model_call_failed":     # 종료 0·result 없음·알아본 문구 없음은 아래 감사(A2 꼴 실패)로 간다
+            raise StageError(e.code, e.detail + note + tools_note)
+    rep = agy_cli.audit(evs, bad, err, slug)
+    if left:
+        rep["problems"].append(f"A9 작업 폴더에 파일이 생김 {left[:5]}")
+        rep["ok"] = False
+    if after:
+        rep["problems"].append(f"S 세션 설정 파일이 본 호출 중 바뀜: {after}")
+        rep["ok"] = False
+    if not alive:                                             # 0줄 또는 확인하지 못함(None): 훅이 실리지 않았거나 스크립트가 실패(fail-open)
+        rep["problems"].append(f"N4 [hook_marker_missing] 표식 훅(PreInvocation)이 돈 흔적이 없음(alive.log {alive}줄) — 훅이 실리지 않았거나 "
+                               "실행 오류로 fail-open이었을 수 있다")
+        rep["ok"] = False
+    if denies != rep["hook_denied"]:
+        rep["problems"].append(f"N5 [hook_count_mismatch] deny.log {denies}줄 ≠ 훅 거부 tool 단계 {rep['hook_denied']}개")
+        rep["ok"] = False
+    if not rep["ok"]:
+        raise StageError("tool_used", "agy가 도구를 쓰려 했거나 출력 꼴을 확인하지 못함 — 답을 쓰지 않음: " + "; ".join(rep["problems"])[:600] + note)
+    text = result.get("response")
+    if not isinstance(text, str) or not text.strip():
+        raise StageError("model_call_failed", f"agy가 답을 남기지 않음(result.response 없음 또는 빈 답) log={Path(log_path).name}{note}")
+    tools = init.get("tools")
+    usage = {k: v for k, v in (result.get("usage") or {}).items() if isinstance(v, int) and not isinstance(v, bool)} \
+        if isinstance(result.get("usage"), dict) else {}
+    dur = result.get("duration_seconds")
+    return {"text": text, "session_id": cid, "models": [slug], "cost_usd": None, "cost_unknown": True,
+            "duration_ms": round(dur * 1000) if isinstance(dur, (int, float)) and not isinstance(dur, bool) else None,
+            "usage": usage, "argv": argv, "engine": "agy", "requested_model": slug, "init_model": init.get("model"), "answered_model": None,
+            "agy_version": version, "settings_sha256": ssha, "settings_checked": "본 호출 직전·종료 뒤 같은 sha256(일반 파일)",
+            "permission_mode": init.get("permission_mode"), "preflight": pre, "audit": rep,
+            "hooks": hooks | {"selfcheck": "deny.sh·alive.sh 종료 0·출력 글자까지 같음", "alive_lines": alive, "deny_lines": denies,
+                              "workdir": "우리가 쓴 파일만(이름·sha256·권한, 본 호출 직전·뒤)"},
+            "tool_attempts_denied": rep["tool_attempts_denied"],
+            "init_tools_count": len(tools) if isinstance(tools, list) else None,
+            "init_tools_sha256": sha_text(json.dumps(tools, ensure_ascii=False, sort_keys=True)) if tools is not None else None,
+            "conversation_id": cid, "conversation_cleaned": cleaned, "log_file": logf}
+
+
 def model_allowed(feature, model, engine=None):
     """그 줄·그 엔진(없으면 그 줄의 기본 엔진)의 설정 화면 목록(paper_models)이거나 settings.yaml에 적힌 그 엔진의 기본값
     (claude_model·codex_model)만. 기본값을 받는 것은 settings.yaml에 전체 모델 이름이 있어도 '기본값 따름'과 파일 없는 상태가
     지금처럼 돌게 하려는 것이다."""
     engine = engine or paper_models.FEATURES[feature]["engine"]
-    return model in paper_models.lists(feature, engine)["models"] or model == DEFAULTS[f"{engine}_model"]
+    return model in paper_models.lists(feature, engine)["models"] or model == DEFAULTS.get(f"{engine}_model")   # agy는 settings.yaml 기본값이 없다
 
 
 def request_engine(req, feature):
@@ -3180,13 +3677,18 @@ def request_engine(req, feature):
     engine = req.get("engine", paper_models.FEATURES[feature]["engine"])
     if engine not in paper_models.ENGINES:                     # 튜플 비교(목록·숫자도 예외 없이 거절)
         raise AskError("input", f"engine은 {'·'.join(paper_models.ENGINES)}만 받는다")
+    unsupported = paper_models.platform_problem({feature: engine})
+    if unsupported:                                            # Windows: 모델을 부르기 전에 거절(model_called false)
+        raise AskError(paper_models.UNSUPPORTED, unsupported)
+    if engine == "agy" and not agy_on():                       # 기본 꺼짐: 모델을 부르기 전에 거절(model_called false)
+        raise AskError("cli_missing", cli_missing("agy"))
     return paper_models.ENGINES[paper_models.ENGINES.index(engine)]
 
 
 def request_model(req, feature, engine, fallback=False):
     """요청 JSON의 모델. 꼴(ASK_MODEL_RE)과 그 줄·그 엔진의 허용 목록(model_allowed) 밖이면 모델을 부르지 않고 거절.
     fallback: 없으면 settings.yaml의 그 엔진 기본값(아이디어·읽은 논문)."""
-    model = req.get("model", DEFAULTS[f"{engine}_model"] if fallback else None)
+    model = req.get("model", (DEFAULTS.get(f"{engine}_model") or paper_models.AGY_DEFAULT[0]) if fallback else None)
     if not isinstance(model, str) or not ASK_MODEL_RE.fullmatch(model):
         raise AskError("input", "model 형식이 아니다")
     if not model_allowed(feature, model, engine):
@@ -3196,7 +3698,7 @@ def request_model(req, feature, engine, fallback=False):
 
 def request_effort(req, feature, engine):
     """요청 JSON의 강도. 그 줄·그 엔진의 목록 밖이면 모델을 부르지 않고 거절. Claude는 선택(없으면 빈 dict = 지금과 같은 요청·argv),
-    Codex는 꼭 있어야 한다(-c model_reasoning_effort, 웹은 '기본값 따름'이면 medium을 넣는다)."""
+    Codex·agy는 꼭 있어야 한다(Codex -c model_reasoning_effort, agy는 slug의 강도. 웹은 '기본값 따름'이면 medium을 넣는다)."""
     effort = req.get("effort")
     if effort is None and engine == "claude":
         return {}
@@ -3212,12 +3714,28 @@ def request_pick(req, feature, fallback=False):
     return {"engine": engine, "model": request_model(req, feature, engine, fallback)} | request_effort(req, feature, engine)
 
 
+def agy_precheck(engine, *texts, whole=False):
+    """agy를 고른 튜터·아이디어·읽은 논문 흐름의 입력 사전 확인(engine이 agy일 때만 센다). 넘으면 모델을 부르지 않고 limit_exceeded.
+    whole=False: 프롬프트 블록에 그대로 들어갈 조각들의 바이트 합(끝 공백 제외) = 메시지 글의 하한이라 상한 안의 입력은 거절하지 않는다.
+    whole=True: 조립한 프롬프트를 call_agy와 같은 agy_cli.input_bytes(LEAD 포함)로 센다. call_agy의 input 거절이 마지막 방어선이다."""
+    if engine != "agy":
+        return
+    why = paper_models.agy_too_long(agy_cli.input_bytes("".join(texts)) if whole else sum(paper_models.agy_bytes(t.rstrip()) for t in texts))
+    if why:
+        raise AskError("limit_exceeded", why)
+
+
 def _ask_engine(req, prompt, nonce, work, logdir, timeout, max_budget_usd=None):
     """조교 설정의 엔진으로 1회 부른다. → (답 글, 메타). 실패는 AskError(model_called=True). max_budget_usd는 Claude 1회 비용 상한(튜터)."""
     lim, a = ASK_LIMITS, req["assistant"]
     caps = (lim["max_cli_stdout_bytes"], lim["max_cli_stderr_bytes"])
     log = Path(logdir) / "cli.log"
     try:
+        if a["engine"] not in paper_models.ENGINES:            # 모르는 엔진은 다른 엔진으로 부르지 않는다
+            raise AskError("internal_error", f"모르는 엔진 {str(a['engine'])[:40]!r}", False)
+        if a["engine"] == "agy":                              # 비용 미확인(호출 수 상한만), 1회 달러 상한은 걸 수 없다. 토큰은 usage에
+            meta = call_agy(prompt, work, log, a["model"], a["effort"], timeout, caps)
+            return meta.pop("text"), meta
         if a["engine"] == "claude":
             budget = {} if max_budget_usd is None else {"max_budget_usd": max_budget_usd}
             budget |= {"effort": a["effort"]} if a.get("effort") else {}       # 아이디어·튜터 설정 화면의 강도(조교는 늘 None)
@@ -3236,7 +3754,8 @@ def _ask_engine(req, prompt, nonce, work, logdir, timeout, max_budget_usd=None):
         code = e.code
         if a["engine"] == "claude" and code == "model_call_failed" and LIMIT_WORD_RE.search(e.detail or ""):
             code = "usage_limit"
-        raise AskError(code, e.detail, True, getattr(e, "meta", None))
+        ran = not (a["engine"] == "agy" and code == "input")     # call_agy의 input(목록 밖·입력 상한)은 agy 실행 0회
+        raise AskError(code, e.detail, ran, getattr(e, "meta", None))
 
 
 def run_ask(args, stdin=None, runs_root=None):
@@ -3511,7 +4030,7 @@ def run_ideas(args, stdin=None, runs_root=None):
         req = ideas_request(raw)
         n = len(req["papers"])
         out.update(count=req["count"], engine=req["engine"], model=req["model"])
-        warnings, papers = [], []
+        warnings, papers, sent = [], [], []
         with tempfile.TemporaryDirectory(prefix="paper-ideas-") as tmp:
             paper_os.trust(tmp)
             tmp = Path(tmp)
@@ -3528,6 +4047,8 @@ def run_ideas(args, stdin=None, runs_root=None):
                 if not n_pages:
                     raise AskError("input", f"{label}({ck})에서 쪽 텍스트를 얻지 못했다")
                 cut, last = ideas_cut_pages(text, lim["max_paper_chars_total"] // n)
+                sent.append(cut)
+                agy_precheck(req["engine"], *sent)             # 넣을 원문 합계가 이미 넘으면 해설·번역 읽기·다음 논문 추출 전에 거절
                 reg = registry_entry(ck) or {}
                 item = {"label": label, "citekey": ck, "title": p["title"] or reg.get("title") or pmeta.get("title") or ck,
                         "doi": reg.get("doi") if isinstance(reg.get("doi"), str) else None,
@@ -3567,6 +4088,7 @@ def run_ideas(args, stdin=None, runs_root=None):
                               "prompt_sha256": sha_text(prompt), "warnings": warnings}
             if len(prompt) > lim["max_prompt_chars"]:
                 raise AskError("limit_exceeded", f"프롬프트가 {len(prompt)}자로 상한 {lim['max_prompt_chars']}자를 넘는다")
+            agy_precheck(req["engine"], prompt, whole=True)
             logs = logdir or (tmp / "logs")
             logs.mkdir(exist_ok=True)
             if logdir:                                         # 부르는 쪽이 준 기록 폴더에만 프롬프트 사본(새 파일만)
@@ -3574,8 +4096,12 @@ def run_ideas(args, stdin=None, runs_root=None):
             work = tmp / "work"                                # 모델 작업 폴더: 비어 있다(원문·로그는 여기 두지 않음)
             work.mkdir()
             called = True
-            text, meta = _ask_engine({"assistant": {"engine": req["engine"], "model": req["model"], "effort": req.get("effort")}}, prompt, nonce, work, logs,
-                                     args.timeout)
+            try:
+                text, meta = _ask_engine({"assistant": {"engine": req["engine"], "model": req["model"], "effort": req.get("effort")}}, prompt, nonce, work, logs,
+                                         args.timeout)
+            except AskError as e:
+                called = e.model_called                      # call_agy의 input 거절(agy 실행 0회)은 호출로 세지 않는다
+                raise
         text = strip_fence(text or "").strip()
         mu = meta.get("model_usage") if isinstance(meta.get("model_usage"), dict) else {}
         outs = {k: v.get("out") for k, v in mu.items() if isinstance(v, dict) and isinstance(v.get("out"), int)}
@@ -3799,6 +4325,7 @@ def run_reading(args, stdin=None):
             print_json(out)
             return 0
         out.update(count=req["count"], engine=req["engine"], model=req["model"])
+        agy_precheck(req["engine"], *(x["text"] for x in req["texts"]), *(g["text"] for g in req["gaps"]))   # 노트 읽기 전
         papers, warnings = [], []
         for k, p in enumerate(req["papers"], 1):
             note = None
@@ -3835,6 +4362,7 @@ def run_reading(args, stdin=None):
         if len(prompt) > lim["max_prompt_chars"]:
             big = ", ".join(f"{k} {v}자" for k, v in sorted(sizes.items(), key=lambda x: -x[1])[:5])
             raise AskError("limit_exceeded", f"프롬프트가 {len(prompt)}자로 상한 {lim['max_prompt_chars']}자를 넘는다(자르지 않고 보내지 않음). 큰 순서: {big}")
+        agy_precheck(req["engine"], prompt, whole=True)
         with tempfile.TemporaryDirectory(prefix="paper-reading-") as tmp:
             paper_os.trust(tmp)
             logs = logdir or (Path(tmp) / "logs")
@@ -3844,7 +4372,11 @@ def run_reading(args, stdin=None):
             work = Path(tmp) / "work"                          # 모델 작업 폴더: 비어 있다
             work.mkdir()
             called = True
-            text, meta = _ask_engine({"assistant": {"engine": req["engine"], "model": req["model"], "effort": req.get("effort")}}, prompt, nonce, work, logs, args.timeout)
+            try:
+                text, meta = _ask_engine({"assistant": {"engine": req["engine"], "model": req["model"], "effort": req.get("effort")}}, prompt, nonce, work, logs, args.timeout)
+            except AskError as e:
+                called = e.model_called                      # call_agy의 input 거절(agy 실행 0회)은 호출로 세지 않는다
+                raise
         text = strip_fence(text or "").strip()
         mu = meta.get("model_usage") if isinstance(meta.get("model_usage"), dict) else {}
         outs = {k: v.get("out") for k, v in mu.items() if isinstance(v, dict) and isinstance(v.get("out"), int)}
@@ -4077,6 +4609,7 @@ def run_tutor(args, stdin=None):
                         [p for x in req["items"] for p in x["pages"]])
                 want = list(want) + ([req["question"]["page"]] if op == "grade" else [])
                 paper, cut = tutor_pages(pages, want, lim["max_verify_chars" if op == "verify" else "max_part_chars"])
+            agy_precheck(req["engine"], paper)                 # 넣을 원문만으로 넘으면 프롬프트를 만들기 전에 거절
             if cut:
                 warnings.append(f"원문이 길어 앞부분만 넣었다({'p.1~' + str(included) if op in ('map', 'questions') else '줄 경계에서 자름'})")
             title = (registry_entry(ck) or {}).get("title") or pmeta.get("title") or ck
@@ -4085,6 +4618,7 @@ def run_tutor(args, stdin=None):
                               "warnings": warnings}
             if len(prompt) > lim["max_prompt_chars"]:
                 raise AskError("limit_exceeded", f"프롬프트가 {len(prompt)}자로 상한 {lim['max_prompt_chars']}자를 넘는다")
+            agy_precheck(req["engine"], prompt, whole=True)
             logs = logdir or (tmp / "logs")
             logs.mkdir(exist_ok=True)
             if logdir:
@@ -4094,7 +4628,11 @@ def run_tutor(args, stdin=None):
             engine = {"engine": req["engine"], "model": req["model"], "effort": req.get("effort")}
             out["engine"] = engine["engine"]
             called = True
-            reply, meta = _ask_engine({"assistant": engine}, prompt, nonce, work, logs, args.timeout, spec["budget_usd"])
+            try:
+                reply, meta = _ask_engine({"assistant": engine}, prompt, nonce, work, logs, args.timeout, spec["budget_usd"])
+            except AskError as e:
+                called = e.model_called                      # call_agy의 input 거절(agy 실행 0회)은 호출로 세지 않는다
+                raise
         reply = strip_fence(reply or "").strip()
         out.update(models=meta.get("models") or [], cost_usd=meta.get("cost_usd"), cost_unknown=meta.get("cost_usd") is None,
                    model_seconds=round(meta["duration_ms"] / 1000, 1) if meta.get("duration_ms") else None,
@@ -4278,7 +4816,7 @@ def model_opts(args):
 # 명령 → (작성 줄, 검증 줄)의 설정 화면 기능 이름(paper_models.FEATURES)
 MODEL_FEATURES = {"read": ("read", "read_check"), "verify": ("read", "read_check"), "explain": ("explain", None),
                   "translate": ("translate", None)}
-ENGINE_FLAGS = {"claude": ("claude_model", "claude_effort"), "codex": ("codex_model", "codex_effort")}
+ENGINE_FLAGS = {"claude": ("claude_model", "claude_effort"), "codex": ("codex_model", "codex_effort"), "agy": ("agy_model", "agy_effort")}
 
 
 def resolve_models(args):
@@ -4286,17 +4824,19 @@ def resolve_models(args):
     (Claude 강도는 넘기지 않음). args.write·args.check({"engine", "model", "effort"})와 역할마다 출처(cli|page|default), 경고를 남긴다.
     - read·verify: --claude-*·--codex-*를 하나라도 주면(주간 준비가 --claude-model을 넘긴다) 작성 Claude·검증 Codex로 고정한다.
       그 줄의 화면 엔진이 다르면 화면의 모델·강도는 다른 엔진 것이라 settings.yaml 기본값을 쓰고 경고를 남긴다(무인 실행을 멈추지 않음).
-    - explain·translate: --engine > 준 모델·강도 인자의 엔진(--claude-* = claude, --codex-* = codex) > 화면 > 기본(Claude).
+    - explain·translate: --engine > 준 모델·강도 인자의 엔진(--claude-* = claude, --codex-* = codex, --agy-* = agy) > 화면 > 기본(Claude).
     - 작성·검증이 같은 엔진이면('기본값 따름'을 푼 뒤) 모델을 부르기 전에 거절한다(SystemExit, 비용 0).
+    - 푼 엔진에 agy가 있는데 settings.yaml의 agy_command가 비었으면(기본 꺼짐) 모델을 부르기 전에 거절한다(SystemExit, 비용 0).
     파일이 깨졌거나 한 칸이 목록 밖이면 그 부분만 기본값이고 경고를 표준 오류에 한 줄씩 쓴다(state·report.md에도 남는다)."""
     write_f, check_f = MODEL_FEATURES[args.cmd]
     given = {e: [k for k in keys if getattr(args, k, None) is not None] for e, keys in ENGINE_FLAGS.items()}
     if check_f:
         pinned = {"write": "claude", "check": "codex"} if given["claude"] or given["codex"] else {}
     else:
-        if given["claude"] and given["codex"]:
-            raise SystemExit("paper_run: --claude-*와 --codex-*를 함께 줄 수 없다(작성 엔진은 하나). --engine으로 고른다")
-        implied = "claude" if given["claude"] else "codex" if given["codex"] else None
+        named = [e for e in ENGINE_FLAGS if given[e]]
+        if len(named) > 1:
+            raise SystemExit(f"paper_run: {'와 '.join(f'--{e}-*' for e in named)}를 함께 줄 수 없다(작성 엔진은 하나). --engine으로 고른다")
+        implied = named[0] if named else None
         chosen = getattr(args, "engine", None)
         if chosen and implied and chosen != implied:
             raise SystemExit(f"paper_run: --engine {chosen}와 --{implied}-* 인자는 함께 쓸 수 없다")
@@ -4304,7 +4844,8 @@ def resolve_models(args):
     prefs, warns = paper_models.read(MODEL_PREFS)
     warns = paper_models.about(warns, *filter(None, (write_f, check_f)))
     how = "page" if getattr(args, "model_source_arg", None) == "page" else "cli"   # 웹 작업이 화면 값을 인자로 넘겼으면 page
-    defaults = {"claude": (DEFAULTS["claude_model"], None), "codex": (DEFAULTS["codex_model"], DEFAULTS["codex_effort"])}
+    defaults = {"claude": (DEFAULTS["claude_model"], None), "codex": (DEFAULTS["codex_model"], DEFAULTS["codex_effort"]),
+                "agy": paper_models.AGY_DEFAULT}
     roles, source = {}, {}
     for role, feature in (("write", write_f), ("check", check_f)):
         if not feature:
@@ -4322,8 +4863,8 @@ def resolve_models(args):
         if getattr(args, m_key, None) is not None:
             if not model_allowed(feature, getattr(args, m_key), engine):   # 모델을 부르기 전에 거절(입력 오류, 비용 0)
                 raise SystemExit(f"paper_run: --{m_key.replace('_', '-')} {getattr(args, m_key)}은(는) 이 기능에서 고를 수 없다"
-                                 f"({'·'.join(paper_models.lists(feature, engine)['models'])} 또는 settings.yaml의 {m_key} "
-                                 f"{DEFAULTS[m_key]}). 목록 밖 모델은 settings.yaml의 {m_key}로 쓴다")
+                                 f"({'·'.join(paper_models.lists(feature, engine)['models'])}" + (")" if engine == "agy" else
+                                 f" 또는 settings.yaml의 {m_key} {DEFAULTS[m_key]}). 목록 밖 모델은 settings.yaml의 {m_key}로 쓴다"))
             m, src["model"] = getattr(args, m_key), how
         if getattr(args, e_key, None) is not None:
             e, src["effort"] = getattr(args, e_key), how
@@ -4332,6 +4873,12 @@ def resolve_models(args):
         why = paper_models.pair_problem({write_f: roles["write"]["engine"], check_f: roles["check"]["engine"]})
         if why:
             raise SystemExit(f"paper_run: {why}. 웹 설정 화면(/settings)에서 한쪽 엔진을 바꾼다(모델을 부르지 않았다)")
+    unsupported = paper_models.platform_problem({k: r["engine"] for k, r in roles.items()})
+    if unsupported:                                           # 짝 검사와 같은 자리: 모델 호출·비용 예약 전
+        raise SystemExit(f"paper_run: {unsupported}. 웹 설정 화면(/settings)이나 인자로 다른 엔진을 고른다(모델을 부르지 않았다)")
+    if any(r["engine"] == "agy" for r in roles.values()) and not agy_on():
+        raise SystemExit(f"paper_run: cli_missing — {cli_missing('agy')}. 아니면 웹 설정 화면(/settings)에서 그 줄을 다른 엔진으로 바꾼다"
+                         "(모델을 부르지 않았다)")
     for w in warns:
         print(f"paper_run: {w}", file=sys.stderr)
     args.write, args.check = roles["write"], roles.get("check")
@@ -4429,6 +4976,9 @@ def add_claude_args(sp, feature, engine=False):
         sp.add_argument("--codex-model", type=model_name, help="Codex로 쓸 때 모델(이 줄의 Codex 목록이나 settings.yaml의 codex_model)")
         sp.add_argument("--codex-effort", choices=paper_models.lists(feature, "codex")["efforts"],
                         help="Codex 추론 강도. 생략하면 설정 화면, 그다음 settings.yaml의 codex_effort")
+        sp.add_argument("--agy-model", type=model_name, help="agy(Gemini)로 쓸 때 모델(이 줄의 agy 목록만. settings.yaml의 agy_command가 있어야 함)")
+        sp.add_argument("--agy-effort", choices=paper_models.lists(feature, "agy")["efforts"],
+                        help=f"agy 강도(모델 이름 끝에 붙는다). 생략하면 설정 화면, 그다음 {paper_models.AGY_DEFAULT[1]}")
     sp.add_argument("--model-source", dest="model_source_arg", choices=("page",), help=argparse.SUPPRESS)   # 웹 작업: 위 값이 설정 화면에서 왔음(기록의 출처만)
 
 

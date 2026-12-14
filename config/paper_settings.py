@@ -5,6 +5,7 @@
 이전 동작과 같게 할 수 없는 칸은 REQUIRED_SINCE에 적는다. 그 판 이상의 파일에 그 칸이 없으면 멈추고 넣을 줄을 보인다.
   판 1(배포본 2026.12.02.): notes_dir, claude_command·claude_model, codex_command·codex_model·codex_effort
   판 2: settings_version, 위치 칸 papers_dir·records_dir·results_dir·web_dir(비우면 자료 폴더 안 papers·records·results·web = 판 1의 고정 자리)
+  판 3: agy_command(Gemini CLI agy를 켜는 칸. 비우면 꺼짐 = 판 2의 동작. 학습 사용을 끈 뒤 명령 이름이나 절대 경로를 적는다)
 비용·호출 상한은 여기에 두지 않는다(코드에서만 바꾼다)."""
 import re
 from pathlib import Path
@@ -13,11 +14,12 @@ import yaml
 
 import paper_os
 
-VERSION = 2
-ADDED = {2: ("settings_version", "papers_dir", "records_dir", "results_dir", "web_dir")}   # 판 → 그 판에서 더한 칸
+VERSION = 3
+ADDED = {2: ("settings_version", "papers_dir", "records_dir", "results_dir", "web_dir"), 3: ("agy_command",)}   # 판 → 그 판에서 더한 칸
 REQUIRED_SINCE = {}                                         # 칸 → 이 판부터는 반드시 적는다(판 2에는 없다)
 DEFAULTS = {"settings_version": 1, "papers_dir": "", "records_dir": "", "results_dir": "", "web_dir": "", "notes_dir": "",
-            "claude_command": "claude", "claude_model": "opus", "codex_command": "codex", "codex_model": "gpt-6.1-sol", "codex_effort": "high"}
+            "claude_command": "claude", "claude_model": "opus", "codex_command": "codex", "codex_model": "gpt-6.1-sol", "codex_effort": "high",
+            "agy_command": ""}                              # agy: 비면 꺼짐(고를 수 없고 부르지 않음)
 PLACES = {"papers_dir": "papers", "records_dir": "records", "results_dir": "results", "web_dir": "web", "notes_dir": "notes"}   # 칸 → 비었을 때 자료 폴더 안 이름
 WRITES = ("records_dir", "results_dir", "web_dir")          # 이 셋은 같거나 서로 안에 들어가면 안 된다(기록이 섞인다)
 IN_REPO = ("library", "paper-pipeline/cache", "paper-workspace/data")   # 설치 폴더 안에 둘 수 있는 자리(.gitignore가 빼는 이름만)
@@ -67,7 +69,9 @@ def load(path, library, repo):
     for k in ("claude_model", "codex_model"):
         if not MODEL_RE.fullmatch(out[k]):
             raise bad(f"{k}가 모델 이름이 아니다: {out[k]!r}")
-    for k in ("claude_command", "codex_command"):
+    for k in ("claude_command", "codex_command", "agy_command"):
+        if k == "agy_command" and not out[k]:              # 빈 글 = 꺼짐(Path("")는 "."이 되므로 건너뛴다)
+            continue
         cmd = Path(out[k]).expanduser()
         if not (COMMAND_RE.fullmatch(out[k]) or cmd.is_absolute()):
             raise bad(f"{k}는 명령 이름이나 절대 경로여야 한다: {out[k]!r}")
@@ -99,6 +103,8 @@ def load(path, library, repo):
             if out[a].is_relative_to(out[b]) or out[b].is_relative_to(out[a]):
                 raise bad(f"{a}와 {b}가 같거나 한쪽이 다른 쪽 안에 있다({out[a]}, {out[b]}). 기록이 섞이지 않게 서로 다른 폴더로 정한다")
     unset = [k for v in range(version + 1, VERSION + 1) for k in ADDED[v] if k != "settings_version" and k not in given]
-    out["notice"] = (f"설정 판 {version}(코드 판 {VERSION}): " + (f"새 칸 {'·'.join(unset)}는 비어 있어 기본 자리를 쓴다. " if unset else "")
+    places, others = [k for k in unset if k in PLACES], [k for k in unset if k not in PLACES]
+    out["notice"] = (f"설정 판 {version}(코드 판 {VERSION}): " + (f"새 칸 {'·'.join(places)}는 비어 있어 기본 자리를 쓴다. " if places else "")
+                     + (f"새 칸 {'·'.join(others)}는 비어 있어 기본값(꺼짐)을 쓴다. " if others else "")
                      + f"맞으면 settings.yaml 맨 위에 settings_version: {VERSION} 을 더한다") if version < VERSION else ""
     return out

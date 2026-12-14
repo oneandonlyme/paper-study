@@ -26,6 +26,7 @@ FOLDERS = ("papers", "records", "results/runs", "notes", "web", "config")
 
 # 스스로 계산하거나 글자로만 쓰는 곳. 개수가 늘어도 줄어도 실패한다.
 ALLOWED = {
+    ("scripts/agy_cli.py", "parents"): 1,                  # git_dir: 임시 작업 폴더 위에 .git이 있는지 찾기만(위치 계산 아님)
     ("scripts/bash_gate.py", "상수.parent"): 1,             # 무인 실행 훅이 허용하는 Python(설치 폴더 .venv). 훅은 다른 모듈을 불러오지 않아 paper_paths를 못 쓴다
     ("scripts/common.py", "상수.parent"): 3,                # config/ 위치와 그 확인
     ("scripts/common.py", "/ config"): 1,
@@ -292,13 +293,33 @@ class SettingsValueTests(unittest.TestCase):
         self.assertEqual({k: got[k] for k in ("claude_command", "claude_model", "codex_command", "codex_model", "codex_effort")},
                          {"claude_command": "claude", "claude_model": "opus", "codex_command": "codex", "codex_model": "gpt-6.1-sol", "codex_effort": "high"})
         self.assertEqual(got["settings_version"], 1)
-        self.assertIn("설정 판 1(코드 판 2): 새 칸 papers_dir·records_dir·results_dir·web_dir는 비어 있어 기본 자리를 쓴다", got["notice"])
+        self.assertIn("설정 판 1(코드 판 3): 새 칸 papers_dir·records_dir·results_dir·web_dir는 비어 있어 기본 자리를 쓴다", got["notice"])
+        self.assertEqual(got["agy_command"], "")                                # 판 3 칸: 비면 agy 꺼짐(= 판 2까지의 동작)
+        self.assertIn("새 칸 agy_command는 비어 있어 기본값(꺼짐)을 쓴다", got["notice"])
 
-    def test_versions(self):
-        """판 3(이 코드보다 새 판)·숫자가 아닌 판은 멈춘다. 새 칸은 이전 동작과 같은 기본값을 가진다(그래서 REQUIRED_SINCE가 비어 있다)."""
+    def test_v2_file_keeps_agy_off(self):
+        """판 2 파일(agy_command 없음)은 agy 꺼짐 + 한 번 알림. 판 3 파일의 빈 agy_command는 알림 없이 꺼짐, 적은 값은 명령으로 검사한다."""
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "settings.yaml"
-            for text, word in (("settings_version: 3\nfuture_place: x\n", "모르는 칸: future_place"), ("settings_version: 3\n", "코드보다 새 판"),
+            f.write_text("settings_version: 2\n", encoding="utf-8")
+            got = paper_settings.load(f, paths.LIBRARY, paths.REPO)
+            self.assertEqual((got["agy_command"], got["settings_version"]), ("", 2))
+            self.assertEqual(got["notice"], "설정 판 2(코드 판 3): 새 칸 agy_command는 비어 있어 기본값(꺼짐)을 쓴다. 맞으면 settings.yaml 맨 위에 settings_version: 3 을 더한다")
+            f.write_text('settings_version: 3\nagy_command: ""\n', encoding="utf-8")
+            got = paper_settings.load(f, paths.LIBRARY, paths.REPO)
+            self.assertEqual((got["agy_command"], got["notice"]), ("", ""))
+            f.write_text('settings_version: 3\nagy_command: "agy"\n', encoding="utf-8")
+            self.assertEqual(paper_settings.load(f, paths.LIBRARY, paths.REPO)["agy_command"], "agy")
+            f.write_text('settings_version: 3\nagy_command: "agy; rm"\n', encoding="utf-8")
+            with self.assertRaises(RuntimeError) as cm:
+                paper_settings.load(f, paths.LIBRARY, paths.REPO)
+            self.assertIn("agy_command는 명령 이름이나 절대 경로여야 한다", str(cm.exception))
+
+    def test_versions(self):
+        """판 4(이 코드보다 새 판)·숫자가 아닌 판은 멈춘다. 새 칸은 이전 동작과 같은 기본값을 가진다(그래서 REQUIRED_SINCE가 비어 있다)."""
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "settings.yaml"
+            for text, word in (("settings_version: 4\nfuture_place: x\n", "모르는 칸: future_place"), ("settings_version: 4\n", "코드보다 새 판"),
                                ('settings_version: "2"\n', "숫자여야"), ("settings_version: true\n", "숫자여야"), ("settings_version: 0\n", "숫자여야")):
                 f.write_text(text, encoding="utf-8")
                 with self.assertRaises(RuntimeError, msg=text) as cm:

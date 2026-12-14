@@ -129,6 +129,53 @@ class DoctorTests(unittest.TestCase):
                 self.assertEqual(doctor.main(["--json"]), 1)
             self.assertFalse(json.loads(out.getvalue())["ok"])
 
+    def test_temp_file_failure_is_a_failed_check_not_a_crash(self):
+        """Codex 재검토 F5 재현: 출력용 임시 파일을 만들지 못해도(디스크 가득) doctor --json은 JSON을 내고 그 점검은 사유와 함께 실패다.
+        두 번째 임시 파일만 실패해도 같고 먼저 만든 파일은 닫힌다(agy 꺼짐). 출력을 읽지 못해도 같은 반환이고, 취소는 그대로 올라간다."""
+        claude, codex = self.fake("claude", "2.1.333 (Claude Code)"), self.fake("codex", "codex-cli 0.172.0")
+        real = tempfile.TemporaryFile
+        for fail_at in (1, 2):
+            with self.subTest(fail_at=fail_at):
+                made, n, out = [], [0], io.StringIO()
+
+                def temp(*a, **kw):
+                    n[0] += 1
+                    if fail_at == 1 or n[0] % 2 == 0:                       # 1: 매번 첫 파일부터, 2: 두 번째 파일만
+                        raise OSError(28, "No space left on device")
+                    made.append(real(*a, **kw))
+                    return made[-1]
+                with mock.patch.object(doctor, "SETTINGS", dict(doctor.SETTINGS, claude_command=claude, codex_command=codex, agy_command="")), \
+                        mock.patch.object(doctor.tempfile, "TemporaryFile", temp), contextlib.redirect_stdout(out):
+                    self.assertEqual(doctor.main(["--json"]), 1)
+                res = json.loads(out.getvalue())
+                self.assertFalse(res["ok"])
+                self.assertTrue(res["agy"]["off"])
+                for c in res["clis"]:
+                    self.assertIn(f"{c['name']} --version 실패(None): OSError: [Errno 28] No space left on device", c["problems"])
+                self.assertEqual(bool(made), fail_at == 2)
+                self.assertTrue(all(f.closed for f in made))
+                self.assertFalse(self.log.exists())                             # CLI는 실행하지 않았다
+        with mock.patch.object(doctor, "_text", side_effect=OSError(5, "Input/output error")):
+            self.assertEqual(doctor._run3([sys.executable, "-c", "pass"]), (None, "", "OSError: [Errno 5] Input/output error"))
+
+        class Cancelled:                                                        # 첫 wait에서 취소, 끝낸 뒤 wait는 바로 끝남
+            def __init__(self, *a, **kw):
+                self.waits = 0
+
+            def wait(self, timeout=None):
+                self.waits += 1
+                if self.waits == 1:
+                    raise KeyboardInterrupt
+                return -9
+
+            def kill(self):
+                pass
+        got = {}
+        with mock.patch.object(doctor.subprocess, "Popen", Cancelled), \
+                mock.patch.object(doctor, "_text", side_effect=OSError(5, "Input/output error")), self.assertRaises(KeyboardInterrupt):
+            doctor._run3([sys.executable, "-c", "pass"], partial=got)
+        self.assertEqual(got, {})                                               # 읽기 실패가 취소를 덮지 않는다
+
     def test_env_keys_are_names_only(self):
         env = paper_paths.config_file(".env")
         self.assertFalse(env.exists())

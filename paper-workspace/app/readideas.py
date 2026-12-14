@@ -13,6 +13,8 @@ import hashlib
 import json
 import re
 
+import paper_models
+
 from . import reading
 from .config import config_file
 from .ideas import COUNTS, READING_KINDS, summary
@@ -123,6 +125,10 @@ def start(runner, op, body):
                "texts": [{k: t[k] for k in ("of", "id", "label", "text")} for t in texts], "use_rq": use_rq} | model
     if op == "ideas":
         request |= {"gaps": [{k: g[k] for k in ("id", "source", "text", "refs")} for g in gaps], "count": count}
+    if request.get("engine") == "agy":                                  # 보낼 내 글·빈틈만으로(노트 제외 = 하한) 넘으면 작업을 만들지 않는다
+        why = paper_models.agy_too_long(sum(paper_models.agy_bytes(x["text"].strip()) for x in request["texts"] + request.get("gaps", [])))
+        if why:
+            raise JobError(why)
     key = hashlib.sha256(json.dumps([request, _prompt_sha(s, use_rq)], ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
     if body.get("again") is not True:
         same = next((r for r in runner.store.list() if r.get("key") == key and r.get("status") == "generated"), None)

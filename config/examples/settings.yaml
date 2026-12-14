@@ -1,7 +1,7 @@
 # 사용자 설정. install이 이 예시를 <자료 폴더>/config/settings.yaml로 복사한다(있으면 그대로 둔다). 고칠 것은 복사된 쪽이다.
 # 웹 서버는 켤 때 읽으므로 고친 뒤에는 서버를 다시 켠다. 모르는 칸이나 틀린 값이 있으면 멈추고 이유를 알린다.
 # 설정 판. 새 판의 코드를 받아도 이 파일은 그대로 쓸 수 있다(새 칸은 비어 있는 것으로 보고 알려 준다).
-settings_version: 2
+settings_version: 3
 
 # 자료의 자리. 비우면 자료 폴더(<설치 폴더>/library) 안의 같은 이름 폴더를 쓴다.
 # 다른 곳에 두려면 이미 있는 폴더의 절대 경로를 적는다(~ 허용). 링크(바로 가기 폴더) 대신 진짜 폴더의 경로를 적는다.
@@ -22,3 +22,7 @@ claude_model: "opus"
 codex_command: "codex"
 codex_model: "gpt-6.1-sol"
 codex_effort: "high"     # 독해·재검증의 강도: low | medium | high | xhigh
+
+# Gemini CLI agy(선택, 기본 꺼짐). 비워 두면 AI 모델 설정 화면에서 고를 수 없고 부르지 않는다.
+# 켜기 전에 Antigravity 설정 → Account에서 학습 사용(Enable Telemetry)을 끈다(README "agy(Gemini)" 절). 켜려면 "agy"나 절대 경로.
+agy_command: ""

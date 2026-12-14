@@ -553,7 +553,7 @@ class JobManager:
         if op == "translate":
             cmd += self._trial_dirs()
         ma = job.get("model_args") if isinstance(job.get("model_args"), dict) else {}
-        pinned = ma.get("engine") if ma.get("engine") in ("claude", "codex") else None   # 이 기능 전 작업(engine 칸 없음) = 넘기지 않음(claude)
+        pinned = ma.get("engine") if ma.get("engine") in ("claude", "codex", "agy") else None   # paper_models.ENGINES. 이 기능 전 작업(engine 칸 없음) = 넘기지 않음(claude)
         eng = pinned or "claude"
         given = (["--engine", pinned] if pinned else []) + \
             [x for k in ("model", "effort") if isinstance(ma.get(k), str) for x in (f"--{eng}-{k}", ma[k])]   # paper_run이 줄·엔진별 목록으로 다시 검사한다

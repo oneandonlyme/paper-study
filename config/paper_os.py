@@ -251,10 +251,12 @@ def command_argv(argv):
     return [exe, *argv[1:]]
 
 
-def cli_version(command, timeout=60):
-    """<명령> --version이 찍은 글. 실패하면 OSError·ValueError·subprocess.SubprocessError. 파이프를 쓰지 않아 자손이 남아도 시간 제한에서 끝난다."""
+def cli_version(command, timeout=60, env=None, args=("--version",)):
+    """<명령> --version이 찍은 글. 실패하면 OSError·ValueError·subprocess.SubprocessError. 파이프를 쓰지 않아 자손이 남아도 시간 제한에서 끝난다.
+    env: 하위 프로세스 환경(agy의 자동 업데이트 끔). 없으면 지금 환경. args: 명령 뒤 인자(agy만 --log-file을 앞에 둔다. 나머지는 기본값)."""
     with tempfile.TemporaryFile() as out:
-        r = subprocess.run(command_argv([command, "--version"]), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL, timeout=timeout)
+        r = subprocess.run(command_argv([command, *args]), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL, timeout=timeout,
+                           env=env)
         if r.returncode != 0:
             raise subprocess.CalledProcessError(r.returncode, command)
         out.seek(0)

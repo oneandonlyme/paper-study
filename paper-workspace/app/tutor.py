@@ -237,6 +237,9 @@ def note(s):
     return out
 
 
+AGY_ASSURANCE = "도구를 끄지 못함: 거부 규칙 6개 + strict + 출력 감사, 답한 모델 미확인"   # agy 표본 검증의 보장 수준(paper_run 독립성 기록과 같은 말)
+
+
 def claude_effort(s):
     """세션에 고정한 강도 → 요청 칸. 고르지 않았거나 옛 세션이면 빈 dict(지금과 같은 요청·재사용 키)."""
     e = s.get("effort")
@@ -244,13 +247,15 @@ def claude_effort(s):
 
 
 def author_engine(s):
-    """세션에 고정한 튜터(작성) 엔진. 이 기능 전에 만든 세션은 Claude."""
-    return "codex" if s.get("engine") == "codex" else "claude"
+    """세션에 고정한 튜터(작성) 엔진(claude·codex·agy). 이 기능 전에 만든 세션은 Claude."""
+    e = s.get("engine")
+    return e if e in paper_models.ENGINES else "claude"
 
 
 def author(s):
     """튜터 요청의 엔진·모델·강도 칸. Claude(기본)면 엔진 칸을 넣지 않는다(지금과 같은 요청·재사용 키)."""
-    return ({"engine": "codex"} if author_engine(s) == "codex" else {}) | {"model": s["model"]} | claude_effort(s)
+    e = author_engine(s)
+    return ({"engine": e} if e != "claude" else {}) | {"model": s["model"]} | claude_effort(s)
 
 
 def verify_engine(settings, s):
@@ -265,8 +270,9 @@ def verify_engine(settings, s):
 
 
 def pair_refusal(tutor, check):
-    """튜터·표본 검증 엔진이 같으면 JobError(400) — 예약(호출 수) 전에 거절한다."""
-    why = paper_models.pair_problem({"tutor": tutor, "tutor_verify": check})
+    """튜터·표본 검증 엔진이 같거나 Windows에서 agy면(agy_unsupported_platform) JobError(400) — 예약(호출 수) 전에 거절한다."""
+    pair = {"tutor": tutor, "tutor_verify": check}
+    why = paper_models.pair_problem(pair) or paper_models.platform_problem(pair)
     if why:
         raise JobError(f"{why}. AI 모델 설정 화면(/settings)에서 고친 뒤 '다시 시작'하세요(모델을 부르지 않았습니다).")
 
@@ -308,7 +314,7 @@ def public(s):
     q = next_question(s) if st == "questions" and qs else None
     if q:
         out["question"] = {k: q[k] for k in ("n", "stars", "lens", "question", "concept")} | {"retry": bool(last_answer(s, q["n"]))}
-    out["verifications"] = [{k: v.get(k) for k in ("at", "items", "tokens", "model", "engine")} for v in s.get("verifications") or []]
+    out["verifications"] = [{k: v.get(k) for k in ("at", "items", "tokens", "model", "engine", "assurance")} for v in s.get("verifications") or []]
     return out
 
 
@@ -451,11 +457,11 @@ class TutorStore:
         day = datetime.date.today().isoformat()
         today, paper = [i for i in items if i.get("day") == day], [i for i in items if i.get("citekey") == citekey]
         cost = lambda xs: round(sum(_cost(i.get("cost_usd")) or 0 for i in xs), 4)                                   # noqa: E731
-        unknown = lambda xs: sum(1 for i in xs if i.get("engine") != "codex" and _cost(i.get("cost_usd")) is None)    # noqa: E731
-        codex = [i for i in paper if i.get("engine") == "codex"]
+        unknown = lambda xs: sum(1 for i in xs if i.get("engine") not in ("codex", "agy") and _cost(i.get("cost_usd")) is None)    # noqa: E731
+        codex, agy = [i for i in paper if i.get("engine") == "codex"], [i for i in paper if i.get("engine") == "agy"]   # 둘 다 달러를 알 수 없다
         return {"day": day, "calls": len(today), "cost_usd": cost(today), "cost_unknown": unknown(today), "paper_calls": len(paper),
                 "paper_cost_usd": cost(paper), "paper_cost_unknown": unknown(paper), "codex_calls": len(codex),
-                "codex_today": sum(1 for i in codex if i.get("day") == day),
+                "codex_today": sum(1 for i in codex if i.get("day") == day), "agy_calls": len(agy),
                 "verify_today": sum(1 for i in paper if i.get("op") == "verify" and i.get("day") == day), "unreadable": len(bad)}
 
     # 세션
@@ -802,7 +808,7 @@ class TutorRunner:
                 items.append({"n": n, "question": q["question"], "text": last_answer(s, n)["text"],
                               "pages": sorted({*range(c["first"], c["last"] + 1), q["evidence"]["page"]})})
             req = ({"op": "verify", "model": vm} | ({"effort": vee} if vee else {}) | {"items": items}
-                   | ({"engine": ve} if ve != "codex" else {}) | ({"author_engine": "codex"} if author_engine(s) == "codex" else {}))
+                   | ({"engine": ve} if ve != "codex" else {}) | ({"author_engine": author_engine(s)} if author_engine(s) != "claude" else {}))
             return self._call(s, p, "verify", req, pick)
 
     def restart(self, citekey):
@@ -860,6 +866,9 @@ class TutorRunner:
             raise JobError("다른 튜터 호출이 실행 중입니다(한 번에 1건). 끝나거나 취소한 뒤 다시 하세요.", 409)
         u = self.store.usage(ck)
         engine = request.get("engine") or ("codex" if op == "verify" else "claude")
+        unsupported = paper_models.platform_problem({op: engine})
+        if unsupported:                                              # Windows의 agy: 예약 전에 거절(짝 검사와 같은 자리)
+            raise JobError(f"{unsupported}. AI 모델 설정 화면(/settings)에서 고친 뒤 '다시 시작'하세요(모델을 부르지 않았습니다).")
         if u["calls"] >= st.tutor_daily_calls:
             raise JobError(f"오늘 튜터 호출이 상한 {st.tutor_daily_calls}회에 이르렀습니다.", 429)
         # 달러 임계값은 이번에 예약할 엔진이 Claude일 때만(Codex는 비용 미확인 · 호출 수 상한만, Codex 검토 M6)
@@ -1011,7 +1020,8 @@ class TutorRunner:
         elif op == "verify":
             items = [x | {"claude": (last_answer(s, x["n"]) or {}).get("score")} for x in r["items"]]
             s["verifications"].append(base | {"items": items, "tokens": (rec or {}).get("tokens"), "model": (rec or {}).get("model"),
-                                               "engine": (rec or {}).get("engine")})
+                                               "engine": (rec or {}).get("engine")}
+                                      | ({"assurance": AGY_ASSURANCE} if (rec or {}).get("engine") == "agy" else {}))
 
 
 def c_request(c):

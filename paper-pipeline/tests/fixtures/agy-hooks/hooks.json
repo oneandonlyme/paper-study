@@ -1,0 +1,27 @@
+{
+  "paper-deny-all": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<work>/deny.sh",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  },
+  "paper-alive": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "<work>/alive.sh",
+        "timeout": 20
+      }
+    ]
+  }
+}
