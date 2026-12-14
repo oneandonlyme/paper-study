@@ -2,7 +2,7 @@
 
 논문 PDF를 올리면 **자기 컴퓨터에서** 자기 Claude 계정으로 한국어 해설·번역·조교·튜터·아이디어를 만들고, 원문 쪽과 나란히 보는 프로그램이다. 웹 화면은 이 컴퓨터(127.0.0.1)에서만 열린다.
 
-> **확인 범위**: macOS(Apple 칩, macOS 27, Python 3.14.3)에서 설치·실행을 확인했다. GitHub Actions에서 Windows·Linux 자동 시험(가짜 AI)을 통과했다. 실제 Claude·Codex 호출과 설치 파일 실행은 각자 컴퓨터에서 처음 확인된다. Linux는 glibc 2.28 이상(x86_64·aarch64)이 대상이다. Intel Mac은 PDF 부품(PyMuPDF) 판이 없어 쓸 수 없다.
+> **확인 범위**: macOS(Apple 칩, macOS 27, Python 3.14.3)에서 설치·실행을 확인했다. **관리하는 환경은 macOS만이다(2026.12.14.부터).** Windows는 더 이상 개발·시험하지 않는다(`install.bat` 등 기존 파일은 남아 있으나 관리하지 않음). Linux는 GitHub Actions 자동 시험(가짜 AI)만 돈다. 실제 Claude·Codex 호출과 설치 파일 실행은 각자 컴퓨터에서 처음 확인된다. Linux는 glibc 2.28 이상(x86_64·aarch64)이 대상이다. Intel Mac은 PDF 부품(PyMuPDF) 판이 없어 쓸 수 없다.
 >
 > **지원**: 개인 프로젝트라 질문·기능 요청에 답하지 않습니다. 쓰다가 막히면 [자주 나는 문제](#자주-나는-문제)를 봅니다. 보안 결함은 [SECURITY.md](SECURITY.md).
 > Windows를 쓰면 `설치안내.html`을 먼저 연다(한 단계씩 따라 하는 안내. 압축 프로그램에 따라 한글 이름이 깨질 수 있어 같은 글을 `install-guide.html`로도 둔다). macOS에서는 Finder에서 두 번 눌러 푼다(터미널 `unzip`은 한글 이름 파일에서 멈추는 것을 확인했다).
@@ -11,7 +11,7 @@
 
 | 무엇 | 필요한 것 |
 |---|---|
-| 컴퓨터 | macOS(Apple 칩), Linux(glibc 2.28 이상의 x86_64·aarch64. Ubuntu 20.04·Debian 10 이상 등. Alpine 같은 musl은 안 됨), 또는 Windows 10 1809 이상·11(64비트). 빈 공간 1GB 이상(받는 부품은 macOS에서 136MB였다. Python·Claude Code와 논문은 따로) |
+| 컴퓨터 | macOS(Apple 칩), Linux(glibc 2.28 이상의 x86_64·aarch64. Ubuntu 20.04·Debian 10 이상 등. Alpine 같은 musl은 안 됨), 또는 Windows 10 1809 이상·11(64비트, 관리하지 않음, 2026.12.14.). 빈 공간 1GB 이상(받는 부품은 macOS에서 136MB였다. Python·Claude Code와 논문은 따로) |
 | Python | 3.14 (64비트). https://www.python.org/downloads/ . Debian·Ubuntu는 `python3.14-venv` 패키지도 필요하다 |
 | Claude Code | 필수. https://code.claude.com/docs/en/setup 대로 설치하고 터미널에서 `claude`를 한 번 실행해 로그인한다. Pro·Max·Ultra·Team·Enterprise·Console 계정이 필요하고 **무료 계정으로는 안 된다**(공식 문서, 2026.12.01. 확인) |
 | Codex | 선택. 독해 노트의 독립 검증, 튜터 표본 검증, Codex 조교에만 쓴다. https://learn.chatgpt.com/docs/codex/cli |
@@ -30,7 +30,7 @@
 
 ## 설치 → 실행
 
-| | macOS·Linux | Windows |
+| | macOS·Linux | Windows(관리하지 않음, 2026.12.14.) |
 |---|---|---|
 | 설치 | 터미널에서 `./install.sh` | `install.bat`을 두 번 누른다 |
 | 점검 | `./paper-run doctor`(설치 끝에 한 번 나온다) | `paper-run.bat doctor` |
@@ -218,7 +218,7 @@ notes_dir: ""      # 사람이 읽고 쓰는 사본. 비우면 <자료 폴더>/n
 | `config/` | 위치(`paper_paths.py`)·설정(`paper_settings.py`)·운영체제 차이(`paper_os.py`)를 정하는 한 곳, 설정 예시 |
 | `setup/` | 설치·켜기 스크립트 |
 | `tools/` | 개발 도구: 개인 정보 검사(`privacy_scan.py`), 전환 전후 대조(`snapshot_check.py`) |
-| `.github/workflows/` | GitHub Actions 시험(Linux·Windows) |
+| `.github/workflows/` | GitHub Actions 시험(Linux) |
 | `library/` | 내 자료: `papers` PDF, `results` 결과 노트(손으로 고치지 않음), `notes` 사람이 읽고 쓰는 사본, `records` 실행 기록, `web` 화면 상태·업로드, `config` 설정 |
 
 ### 업무별로 보면
@@ -241,7 +241,7 @@ notes_dir: ""      # 사람이 읽고 쓰는 사본. 비우면 <자료 폴더>/n
 | AI 모델 설정 | "AI 모델 설정" 화면(`/settings`) | `modelprefs.py` | `paper_run.py`가 읽는다 · agy 호출은 `agy_cli.py`(도구 거부 훅·사전 확인·출력 감사) | `config/paper_models.py`, `settings.yaml` | `<web_dir>/settings/models.json` |
 | 공통(작업 줄·목록·로그인·위치) | 첫 화면 목록, LAN 로그인, `status`·`resume`·`doctor` | `server.py`·`jobs.py`·`catalog.py`·`notes.py`·`proctree.py`·`lan.py`·`config.py` | `paper_run.py`·`common.py`·`extract_pdf.py`·`doctor.py`·`bash_gate.py`·`agy_cli.py` | `config/paper_paths.py`·`paper_settings.py`·`paper_os.py`, `settings.yaml` | `<web_dir>/jobs/`, `<web_dir>/lan/` |
 
-시험: 설치한 뒤 `cd paper-pipeline && ../.venv/bin/python -B -m unittest discover -s tests -t tests`, `cd paper-workspace && ../.venv/bin/python -B -m unittest discover -s tests`. 자료 폴더를 임시 폴더로 바꾸고 모델을 부르지 않는다. GitHub Actions(`.github/workflows/test.yml`)가 Linux·Windows에서 같은 시험을 돈다.
+시험: 설치한 뒤 `cd paper-pipeline && ../.venv/bin/python -B -m unittest discover -s tests -t tests`, `cd paper-workspace && ../.venv/bin/python -B -m unittest discover -s tests`. 자료 폴더를 임시 폴더로 바꾸고 모델을 부르지 않는다. GitHub Actions(`.github/workflows/test.yml`)가 Linux에서 같은 시험을 돈다.
 
 개발할 때: AI 세션 규칙은 `AGENTS.md`(이 컴퓨터만의 규칙은 git 밖 `library/config/AGENTS.local.md`). 커밋·배포 전에 `.venv/bin/python tools/privacy_scan.py`로 개인 정보가 git에 들어가지 않았는지 본다(0건이어야 한다. 이 컴퓨터만의 낱말은 `library/config/privacy-terms.txt`에 한 줄씩). 배포 zip은 `tools/privacy_scan.py zip <파일.zip>`으로 보며, 맨 위에 폴더 하나만 있는 꼴(`git archive --format=zip --prefix=paper-study/`)만 받는다. 맨 위에 파일·폴더가 둘 이상인 zip(체크섬 파일·`__MACOSX` 동봉, 최상위 폴더 없음)은 검사 불완전(종료 2)으로 거절하니 그런 zip은 다시 만들어 검사한다.
 

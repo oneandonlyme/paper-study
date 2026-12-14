@@ -1,4 +1,4 @@
-# 두 시험 묶음을 Linux·Windows에서 돈다. 모델·비밀값·사용자 자료 없음: 시험은 자료 폴더를 임시 폴더로 바꾸고(config/test_library.py)
+# 두 시험 묶음을 Linux에서 돈다(macOS용 코드를 POSIX 러너에서 가짜 AI로 시험. Windows는 2026.12.14.부터 시험하지 않음). 모델·비밀값·사용자 자료 없음: 시험은 자료 폴더를 임시 폴더로 바꾸고(config/test_library.py)
 # 러너에는 claude·codex가 없다. 액션은 이동하는 태그 대신 전체 커밋 SHA로 고정한다(판은 주석). 개인 정보 검사는 일반 꼴만(--no-personal, 찾은 글은 가려서 찍는다).
 name: test
 on:
@@ -9,11 +9,7 @@ permissions:
   contents: read
 jobs:
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
       run:
@@ -26,16 +22,9 @@ jobs:
         with:
           python-version: "3.14"
       - name: 설치(Linux, README 순서 그대로)
-        if: runner.os == 'Linux'
         run: ./install.sh
-      - name: 부품(Windows, 잠금 목록·해시 확인. 러너의 작업 폴더가 사용자 폴더 밖이라 install.bat은 설치 자리를 거절한다)
-        if: runner.os == 'Windows'
-        run: |
-          python -I -m venv .venv
-          .venv/Scripts/python.exe -I -m pip install --no-deps --only-binary=:all: --require-hashes --no-cache-dir --disable-pip-version-check -r requirements.lock.txt
       - name: Python 위치
-        run: |
-          if [ "$RUNNER_OS" = Windows ]; then echo "PY=$PWD/.venv/Scripts/python.exe" >> "$GITHUB_ENV"; else echo "PY=$PWD/.venv/bin/python" >> "$GITHUB_ENV"; fi
+        run: echo "PY=$PWD/.venv/bin/python" >> "$GITHUB_ENV"
       # 앞 묶음이 실패해도 뒤 묶음·검사를 돈다(!cancelled). 출력은 러너 임시 폴더에도 남겨 마지막에 실패 목록만 모은다(bash는 -o pipefail이라 tee가 종료 코드를 가리지 않는다).
       - name: 시험 paper-pipeline
         working-directory: paper-pipeline
