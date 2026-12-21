@@ -1,7 +1,8 @@
 /* LAN 로그인 화면(로그인 전에는 이 파일과 login.js만 열린다). 시스템 글꼴만 쓴다. */
 :root {
-  --bg: #f6f6f3; --surface: #ffffff; --ink: #1c1f24; --muted: #737a86; --line: #cfcfc7;
+  --bg: #f6f6f3; --surface: #ffffff; --ink: #1c1f24; --muted: #646b77; --line: #cfcfc7;
   --accent: #2456d3; --on-accent: #ffffff; --warn: #8a5a00; --warn-fill: #fff5d9;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -21,7 +22,7 @@ body {
   width: 100%; max-width: 380px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
   padding: 24px 20px;
 }
-h1 { font-size: 20px; margin: 0 0 4px; }
+h1 { font-size: 20px; line-height: 1.2; letter-spacing: -.02em; margin: 0 0 4px; }
 .sub { color: var(--muted); font-size: 14px; margin: 0 0 18px; }
 form { display: grid; gap: 8px; }
 label { font-size: 14px; }
@@ -32,3 +33,11 @@ button { border: 0; background: var(--accent); color: var(--on-accent); cursor: 
 button:disabled { opacity: .6; cursor: default; }
 .msg { min-height: 1.6em; font-size: 14px; margin: 12px 0 0; }
 .warn { font-size: 13px; color: var(--warn); background: var(--warn-fill); border-radius: 8px; padding: 8px 10px; margin: 12px 0 0; }
+/* 터치: 번쩍임 대신 누르는 동안 흐려짐(iOS는 login.js의 touchstart가 있어야 :active가 걸린다) */
+html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+button, label { touch-action: manipulation; }
+button { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+button:not(:disabled):active { opacity: .7; }
+/* 눌림: 곡선 값은 github.com/emilkowalski/skills (MIT, Copyright (c) 2026 Emil Kowalski) 참고. 동작 줄이기면 크기는 그대로 */
+button { transition: transform .16s var(--ease-out), opacity .16s var(--ease-out); }
+@media (prefers-reduced-motion: no-preference) { button:not(:disabled):active { transform: scale(.97); } }

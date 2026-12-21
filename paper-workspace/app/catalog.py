@@ -17,6 +17,7 @@ citekey 규칙(한 곳): normalize_citekey(NFC·앞뒤 공백 제거, 그 밖에
   검사·확정·저장·실행이 모두 이 두 함수를 쓴다. 검사에 통과한 이름은 그대로 저장한다(자르지 않는다).
 심볼릭 링크인 PDF는 목록에 넣지 않는다.
 """
+import datetime
 import json
 import re
 import unicodedata
@@ -207,10 +208,22 @@ def _legacy_verified(settings, reg):
     return None
 
 
+def _local_time(v):
+    """ISO 시각 → 이 컴퓨터 시각 "YYYY-MM-DDTHH:MM:SS"(시간대 표기가 있으면 바꾼다. 문자열 순서 = 실제 순서). 읽지 못하면 None."""
+    try:
+        t = datetime.datetime.fromisoformat(v.replace("Z", "+00:00"))
+        if t.tzinfo:
+            t = t.astimezone()
+    except (AttributeError, ValueError, OverflowError, OSError):
+        return None
+    return t.replace(tzinfo=None).isoformat(timespec="seconds")
+
+
 def _explain_summary(run):
     if not run:
         return None
-    return {k: run.get(k) for k in ("run_id", "status", "check", "created", "updated", "current", "model", "source")} | {
+    return {k: run.get(k) for k in ("run_id", "status", "check", "updated", "current", "model", "source")} | {
+        "created": _local_time(run.get("created")) or run.get("created"),   # 화면에 보이는 값 = 목록 정렬에 쓰는 값
         "note": bool(run.get("note")),
         "failure_code": (run.get("failure") or {}).get("code"),
         "failure_detail": (run.get("failure") or {}).get("detail"),
@@ -218,7 +231,8 @@ def _explain_summary(run):
 
 
 def build_catalog(settings):
-    """목록 → {papers: [...], counts: {...}}. 정렬: 해설 있음 → PDF 있음 → verified → citekey."""
+    """목록 → {papers: [...], counts: {...}}. 정렬: 최근 해설 실행의 생성 시각(목록 "생성" 칸, 실패 실행 포함)이 있는 논문을 최신순(같으면
+    citekey순) → 시각이 없는 논문은 그 아래에 해설 있음 → PDF·업로드 있음 → verified → citekey."""
     registry = load_registry(settings)
     pdfs = list_pdfs(settings)
     runs = scan_runs(settings)
@@ -261,8 +275,12 @@ def build_catalog(settings):
                          if verified else None),
             "demo": bool(latest and latest.get("source") != settings.main_source.label),
         })
-    papers.sort(key=lambda p: (not p["explain"]["count"], not (p["pdf"] or p["upload"]), not p["verified"],
-                               p["citekey"].lower()))
+    created = lambda p: _local_time((p["explain"]["latest"] or {}).get("created"))   # noqa: E731
+    papers.sort(key=lambda p: p["citekey"].lower())                               # 안정 정렬: 아래에서 같은 것은 citekey순
+    timed = sorted((p for p in papers if created(p)), key=created, reverse=True)
+    rest = sorted((p for p in papers if not created(p)),
+                  key=lambda p: (not p["explain"]["count"], not (p["pdf"] or p["upload"]), not p["verified"]))
+    papers = timed + rest
     counts = {"total": len(papers), "registry": len(registry), "pdf": len(pdfs),
               "explained": sum(1 for p in papers if p["explain"]["passed_run"]),
               "verified": sum(1 for p in papers if p["verified"])}

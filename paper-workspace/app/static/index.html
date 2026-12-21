@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1d2025" media="(prefers-color-scheme: dark)">
 <title>논문 작업공간</title>
 <link rel="stylesheet" href="/static/css/app.css">
 <script src="/static/js/theme.js"></script>
@@ -35,7 +37,7 @@
       <div class="gen-block">
         <h3>등록된 citekey(papers의 PDF)</h3>
         <form class="gen-row" id="ckForm">
-          <input class="input" id="ckInput" list="ckList" placeholder="citekey 입력·선택 (예: hong2025sample)" autocomplete="off" required>
+          <input class="input" id="ckInput" autocapitalize="off" enterkeyhint="go" list="ckList" placeholder="citekey 입력·선택 (예: hong2025sample)" autocomplete="off" required>
           <datalist id="ckList"></datalist>
           <button class="btn primary" type="submit">해설 생성</button>
         </form>
@@ -44,7 +46,7 @@
         <h3>PDF 올리기(web/uploads에 저장)</h3>
         <form class="gen-row" id="upForm">
           <label class="file-label" id="fileLabel"><input type="file" id="fileInput" accept="application/pdf,.pdf"><span id="fileName">PDF 파일 고르기</span></label>
-          <input class="input" id="upCitekey" placeholder="citekey(파일을 고르면 제안)" style="flex:0 1 220px" autocomplete="off" aria-describedby="ckSuggest">
+          <input class="input" id="upCitekey" autocapitalize="off" enterkeyhint="go" placeholder="citekey(파일을 고르면 제안)" style="flex:0 1 220px" autocomplete="off" aria-describedby="ckSuggest">
           <button class="btn primary" type="submit" id="upSubmit">올리고 생성</button>
         </form>
         <div class="ck-suggest" id="ckSuggest" role="status" hidden>

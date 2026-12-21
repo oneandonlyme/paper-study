@@ -139,7 +139,7 @@ WIDE = r"""
     latest: { run_id: `20261130-000000-${ck}-explain`, status, current: "explain", check: null, failure_code: status === "failed" ? "format_unrecognized" : null, created: "2026-11-30T09:00:00" } });
   const wide = KEYS.map((ck, i) => paper(ck, { title: i % 3 ? `긴 제목 ${tok}` : ck, authors: `${tok} 외 12명`, venue: `Proceedings of ${tok}`, pdf: i % 2 === 0, upload: i % 2 === 1, verified: { source: "legacy" },
     explain: sum(ck, i === 1 ? "failed" : "running"), translate: sum(ck, ["running", "interrupted", "running", "failed"][i]) }));
-  const short = [paper("alpha2025", { explain: runs(["E1"]), translate: runs(["T1"]) }), paper("pretendname2025defeating", { title: "pretendname2025defeating" })];
+  const short = [paper("alpha2025", { explain: { ...runs(["E1"], "failed"), passed_run: null }, translate: runs(["T1"]) }), paper("pretendname2025defeating", { title: "pretendname2025defeating" })];
   api.jobs.jobs = KEYS.flatMap((ck) => [job(ck, "running", { op: "resume", stage: "chunk-12", attempt: 2, run_id: `20261130-000000-${ck}-translate` }), job(ck, "running", { stage: "explain", attempt: 2, run_id: `20261130-000000-${ck}-explain` }),
     job(ck, "failed", { message: `오류 ${tok}`, run_id: `20261129-000000-${ck}-explain` })]);
   api.papers.papers = [...short, ...wide];
@@ -171,11 +171,14 @@ SMALL = r"""
     papers_fail: () => { api.fail = "/api/papers"; api.jobs.jobs = [job("alpha2025", "passed", ok("EA2"))]; },
     jobs_fail: () => { api.fail = "/api/jobs"; },
     unread: () => { api.jobs.runner = false; },
-    late: () => { let k = 0; window.fetch = async (url, o = {}) => { const body = (x) => new Response(JSON.stringify(x), { status: 200 });
+    late: () => { api.papers.papers[0].explain.passed_run = null; let k = 0; window.fetch = async (url, o = {}) => { const body = (x) => new Response(JSON.stringify(x), { status: 200 });
       if (url === "/api/papers") return body(api.papers);
       if (o.method === "POST") return body(job("alpha2025", "queued"));
       if (k++) return body({ runner: true, hold: null, jobs: [job("alpha2025", "cancelled", run("EA2"))] });
       await sleep(800); return body({ runner: true, hold: null, jobs: [job("alpha2025", "running", run("EA2"))] }); }; },
+    gen: () => { const none = { count: 0, latest: null, passed_run: null, run_ids: [] }, failed = { ...runs(["F1"], "failed"), passed_run: null };
+      api.papers.papers = [["passed", runs(["P1"])], ["failed", failed], ["stopped", { ...runs(["S1"], "interrupted"), passed_run: null }], ["none", none]]
+        .flatMap(([k, explain]) => [paper(`${k}_pdf`, { explain }), paper(`${k}_nopdf`, { explain, pdf: false, upload: true })]); },
     odd: () => { api.jobs.jobs = [job(null, "weird", { op: "mystery", failure: "x", export: { path: 3 } }), job("alpha2025", "failed", { message: "" }), job("alpha2025", "running", { run_id: "EA2" })]; },
   };
   api.papers.papers = [paper("alpha2025", { explain: runs(["EA2", "EA1"]), translate: runs(["TA1"]) })];
@@ -183,6 +186,7 @@ SMALL = r"""
   await import("__MODULE__");
   await sleep(300);
   if ("__SCENE__" === "late") { document.querySelector("[data-gen]").click(); await sleep(1200); }
+  out.gen = Object.fromEntries(all($("rows"), "tr[data-ck]").map((r) => [r.dataset.ck, Boolean(r.querySelector("[data-gen]"))]));
   out.state = text($("genState")); out.cards = cards(); out.rows = rows(); out.jobs = text($("jobs")); out.table = text($("rows")); out.errors = all(document, "#jobs .error-box, #rows .error-box").map(text);
 """
 
@@ -332,6 +336,10 @@ class JobCardEdgeTests(unittest.TestCase):
         r = run_scene(SMALL, [(1440, 900)], name)["1440x900"]
         self.assertNotIn("error", r, r.get("error"))
         return r
+
+    def test_row_generate_button_only_without_a_passed_explanation(self):
+        self.assertEqual(self.scene("gen")["gen"], {"passed_pdf": False, "passed_nopdf": False, "failed_pdf": True, "failed_nopdf": False,
+                                                    "stopped_pdf": True, "stopped_nopdf": False, "none_pdf": True, "none_nopdf": False})
 
     def test_no_jobs(self):
         r = self.scene("empty")

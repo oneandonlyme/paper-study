@@ -18,8 +18,9 @@ export function badge(text, cls = "") {
 
 // st: { detail, job, timer, posting, hold }  (detail은 여기서 새로 읽는다)
 // noun: 받침으로 끝나는 이름("번역"·"해설")  ·  p: 요소 ID 앞머리  ·  box: 상태 줄  ·  host: 빈 화면을 둘 곳
+// redo: 결과가 이미 있을 때 top 단추 — has(detail)면 "다시 생성"이고 ask(단추)가 true일 때만 요청한다. only면 top은 그때만 보인다
 export function genFlow({
-  st, citekey, noun, p, box, host, cost, noPdf, hasPdf, isMine, body, top = null, resume = null, last,
+  st, citekey, noun, p, box, host, cost, noPdf, hasPdf, isMine, body, top = null, redo = null, resume = null, last,
   jobText, percent = null, cancelTitle, onPost = null, onEnd,
 }) {
   // 번역·해설이 없을 때의 본문: 안내와 생성 단추. 상태에 따른 글·단추는 sync가 맞춘다
@@ -54,6 +55,12 @@ export function genFlow({
     const off = Boolean(j) || st.posting || !pdf;
     const btn = $(`${p}GenBody`);
     if (top) {
+      if (redo) {
+        const again = redo.has(st.detail);
+        top.textContent = `${noun} ${again ? "다시 " : ""}생성`;
+        top.classList.toggle("ghost", again);
+        if (redo.only) top.hidden = !(again && pdf);
+      }
       top.disabled = off;
       top.closest(".note-toolbar").classList.toggle("no-tr", Boolean(btn));   // 휴대폰 ⋯에서는 뺀다(app.css)
     }
@@ -114,7 +121,14 @@ export function genFlow({
       view(`hold:${jobsData.hold.since}`, () => box.append(el("div", "error-box", `다음 작업 보류: ${jobsData.hold.reason}`)));
       return;
     }
-    if (last(view, poll)) return;
+    const drew = last(view, poll);
+    if (st.lost && !$(`${p}GenBody`)) {                        // run 없이 끝난 실패: 결과를 보는 중이면 상태 줄에 사유(이어 하기는 남긴다)
+      if (!drew) view("lost", () => {});
+      box.querySelector(":scope > .form-msg")?.remove();
+      box.append(el("div", "form-msg bad", `${noun} 생성 실패: ${st.lost}`));
+      return;
+    }
+    if (drew) return;
     box.hidden = true;
     box.dataset.view = "";
   }
@@ -136,7 +150,11 @@ export function genFlow({
         && (j.status === "queued" || j.status === "running")) || null;
       if (was && !st.job) {                                     // 방금 끝났다: 목록을 다시 읽어 새 결과를 연다
         if (!(await refreshDetail())) st.job = was;             // 결과를 못 읽었으면 단추를 막은 채 다시
-        else await onEnd((data.jobs || []).find((j) => j.id === was.id));
+        else {
+          const done = (data.jobs || []).find((j) => j.id === was.id);
+          st.lost = done?.status === "failed" && !done.run_id ? done.message : null;
+          await onEnd(done);
+        }
       } else if (st.job && st.job.status === "running") {
         await refreshDetail();
       }
@@ -148,6 +166,7 @@ export function genFlow({
   async function generate() {
     const focused = document.activeElement === $(`${p}GenBody`);   // 막는 순간 초점이 빠지므로 먼저 본다
     st.posting = true;
+    st.lost = null;
     sync();
     if ($(`${p}EmptyError`)) $(`${p}EmptyError`).hidden = true;
     try {
@@ -170,6 +189,15 @@ export function genFlow({
     if (focused) (st.job ? $(`${p}EmptyTitle`) : $(`${p}GenBody`))?.focus({ preventScroll: true });
   }
 
-  top?.addEventListener("click", generate);
+  top?.addEventListener("click", async () => {
+    if (redo?.has(st.detail) && !(await redo.ask(top))) return;
+    if (top.disabled) return;                                 // 확인하는 사이에 다른 작업이 잡혔으면 부르지 않는다
+    await generate();
+    if (!box.hidden && (document.activeElement === document.body || document.activeElement === top)) {   // 단추가 막혀 초점이 빠졌다
+      box.tabIndex = -1;
+      box.focus({ preventScroll: true });
+    }
+  });
+  sync();
   return { renderEmpty, poll };
 }

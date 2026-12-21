@@ -149,7 +149,7 @@ function rowHtml(p) {
   const href = `/paper/${encodeURIComponent(p.citekey)}`;
   const sub = [p.authors, p.year, p.venue].filter(Boolean).map(esc).join(" · ");
   const latest = p.explain.latest;
-  const canGen = p.pdf;
+  const canGen = p.pdf && !p.explain.passed_run;            // 통과한 해설이 있으면 다시 만들기는 논문 화면에서
   const viewable = p.pdf || p.explain.passed_run || p.upload;
   return `<tr data-ck="${esc(p.citekey)}" tabindex="-1">
     <td>

@@ -18,7 +18,7 @@ export function trModeFor(saved, phone) {
   return saved === "ko" || saved === "pair" ? saved : (phone ? "ko" : "pair");
 }
 
-export function initTranslate({ citekey, detail, goToPage }) {
+export function initTranslate({ citekey, detail, goToPage, ask }) {
   const st = {
     detail, runId: null, mode: "pair", job: null, timer: null, loading: false, posting: false, hold: false,
     openSrc: new Set(),                                       // 번역만 볼 때 원문을 펼친 문단(이 화면을 닫을 때까지)
@@ -281,6 +281,10 @@ export function initTranslate({ citekey, detail, goToPage }) {
 
   const flow = genFlow({
     st, citekey, noun: "번역", p: "tr", box: $("trStatus"), host: $("trDoc"), top: $("trGen"),
+    redo: {
+      has: (d) => Boolean(d.default_translation),
+      ask: (by) => ask("번역 다시 생성", "이미 통과한 번역이 있습니다. 다시 만들면 처음부터 AI를 다시 불러 비용이 다시 듭니다. 만드는 동안과 실패·취소한 뒤에도 지금 번역은 그대로 남습니다.", by),
+    },
     cost: "덩어리(몇 쪽)마다 AI(기본 Claude, AI 모델 설정에서 바꿈)를 도구 없이 1번 부르고, 점검(숫자·인용·수식·누락·쪽)에 걸리면 오류를 붙여 1번 더 부릅니다. 통과한 결과만 저장합니다. 비용은 끝난 뒤 표시됩니다.",
     noPdf: "이 논문의 PDF가 없어 번역할 수 없습니다.",
     hasPdf: (d) => d.pdf_available,

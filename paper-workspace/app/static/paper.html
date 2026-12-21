@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1d2025" media="(prefers-color-scheme: dark)">
 <title>논문 보기 · 논문 작업공간</title>
 <link rel="stylesheet" href="/static/vendor/pdfjs/web/pdf_viewer.css">
 <link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
@@ -73,6 +75,7 @@
         <nav class="toc" id="toc" aria-label="절 목차"></nav>
         <select class="input toc-select" id="tocSelect" aria-label="절로 가기" hidden></select>
         <label class="switch"><input type="checkbox" id="sentToggle" checked> 해석·배경 문장 구분</label>
+        <button class="btn small ghost" type="button" id="exRegen" aria-haspopup="dialog" title="AI를 다시 불러 해설을 새로 만든다. 지금 해설은 남는다. 비용이 든다" hidden>해설 다시 생성</button>
       </div>
       <div class="tr-status" id="exStatus" data-more="line" role="status" hidden></div>
       <button class="sec-bar" type="button" id="secBar" aria-haspopup="dialog" aria-expanded="false" aria-label="절 목록 열기" hidden><span class="sec-k">지금 절</span><span class="sec-name" id="secName">맨 위</span></button>
@@ -239,6 +242,10 @@
       <div class="sheet-row"><span class="sheet-k">화면 색</span><button class="btn" type="button" data-theme-cycle>화면 자동</button></div>
     </div>
     <div class="sheet-body sheet-toc" id="sheetToc" hidden></div>
+    <div class="sheet-body" id="sheetRegen" hidden>
+      <p id="regenText"></p>
+      <div class="sheet-acts"><button class="btn" type="button" data-sheet-close>취소</button><button class="btn primary" type="button" id="regenGo">다시 생성</button></div>
+    </div>
   </div>
 </div>
 

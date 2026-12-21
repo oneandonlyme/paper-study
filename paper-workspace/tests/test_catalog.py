@@ -101,12 +101,45 @@ class CatalogTests(unittest.TestCase):
         self.assertTrue(p["legacy2025z"]["verified"]["note"])
         self.assertIsNone(p["nopdf2026w"]["verified"])
 
+    def order(self):
+        return [p["citekey"] for p in catalog.build_catalog(self.s)["papers"]]
+
     def test_order_and_counts(self):
         cat = catalog.build_catalog(self.s)
-        order = [p["citekey"] for p in cat["papers"]]
-        self.assertEqual(order[:2], ["alpha2025x", "sample2007how"])          # 해설 있는 것 먼저
-        self.assertEqual(order.index("beta2024y"), 2)                         # 그다음 PDF 있음
+        # 생성 시각이 있는 것은 최신순(sample 11-24 23:55 > alpha의 최근 실패 실행 11-24 12:00), 없는 것은 PDF → verified → citekey
+        self.assertEqual([p["citekey"] for p in cat["papers"]],
+                         ["sample2007how", "alpha2025x", "beta2024y", "legacy2025z", "nopdf2026w"])
         self.assertEqual(cat["counts"], {"total": 5, "registry": 4, "pdf": 3, "explained": 2, "verified": 2})
+
+    def test_order_uses_latest_run_time_even_if_failed_and_citekey_for_ties(self):
+        e = self.env
+        e.add_run("20261125-090000-beta2024y-explain", "beta2024y", status="failed", note=False,
+                  failure={"stage": "explain", "code": "check_failed", "detail": "x"})
+        e.add_run("20261125-090000-Zeta2026-explain", "Zeta2026", note=False)     # 같은 시각 → citekey순(대소문자 무시)
+        e.add_run("20261125-090000-delta2026-explain", "delta2026", note=False)
+        self.assertEqual(self.order()[:5], ["beta2024y", "delta2026", "Zeta2026", "sample2007how", "alpha2025x"])
+
+    def test_order_compares_real_time_and_shows_the_same_time(self):
+        """시간대 표기가 섞이면 실제 시각으로 비교하고, 목록에 보이는 값도 같은 이 컴퓨터 시각으로 바꾼다."""
+        import datetime
+        utc = datetime.datetime(2026, 11, 26, 3, 0, tzinfo=datetime.timezone.utc)
+        local = utc.astimezone().replace(tzinfo=None)
+        aware = utc.astimezone(datetime.timezone(datetime.timedelta(hours=-11))).isoformat()   # 글자로는 11-25
+        iso = lambda t: t.isoformat(timespec="seconds")                            # noqa: E731
+        e = self.env
+        e.add_run("20261126-000001-aware2026-explain", "aware2026", note=False, created=aware)
+        e.add_run("20261126-000002-zulu2026-explain", "zulu2026", note=False,
+                  created=iso(utc.replace(tzinfo=None) - datetime.timedelta(minutes=1)) + "Z")
+        e.add_run("20261126-000003-early2026-explain", "early2026", note=False, created=iso(local - datetime.timedelta(hours=1)))
+        e.add_run("20261126-000004-late2026-explain", "late2026", note=False, created=iso(local + datetime.timedelta(hours=1)))
+        self.assertEqual(self.order()[:4], ["late2026", "aware2026", "zulu2026", "early2026"])
+        self.assertEqual(self.by_ck()["aware2026"]["explain"]["latest"]["created"], iso(local))
+
+    def test_order_puts_unreadable_time_below(self):
+        self.env.add_run("20261126-000001-bad2026-explain", "bad2026", note=False, created="어제")
+        order = self.order()
+        self.assertEqual(order[:3], ["sample2007how", "alpha2025x", "bad2026"])   # 시각 없는 것 가운데 해설 있음이 먼저
+        self.assertEqual(self.by_ck()["bad2026"]["explain"]["latest"]["created"], "어제")
 
     def test_detail(self):
         d = catalog.paper_detail(self.s, "alpha2025x")

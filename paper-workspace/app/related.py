@@ -171,7 +171,8 @@ def tier_of(sources, tiers):
 def library_index(settings):
     reg = catalog.load_registry(settings)
     idx = {"doi": {}, "arxiv": {}, "title": {}}
-    for p in catalog.build_catalog(settings)["papers"]:
+    # 같은 DOI·제목이 두 citekey면 통과한 해설이 있는 쪽(목록 순서는 최신순이라 그대로 쓰지 않는다)
+    for p in sorted(catalog.build_catalog(settings)["papers"], key=lambda p: not p["explain"]["passed_run"]):
         r = reg.get(p["citekey"]) or {}
         entry = {"citekey": p["citekey"], "pdf": bool(p["pdf"] or p["upload"]), "explained": bool(p["explain"]["passed_run"]),
                  "in_registry": p["in_registry"]}

@@ -33,15 +33,19 @@ const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnima
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
 const press = (el, key) => el.dispatchEvent(new KeyboardEvent("keydown", {key, bubbles: true}));
+// 저장은 pos.js의 250ms 타이머가 한다: 시간이 아니라 저장된 값을 기다린다(느린 컴퓨터에서 앞뒤가 바뀐다)
+const until = async (f) => { for (let i = 0; i < 120 && !f(); i++) await sleep(50); return f(); };
+// 크기별 iframe은 localStorage를 같이 쓴다(file://): 위치 칸이 섞이지 않게 citekey를 크기마다 다르게 한다(시작할 때 남의 칸도 지우지 않는다. 프로필은 실행마다 새것)
+const CK = `ck-${innerWidth}x${innerHeight}`;
+const stored = () => JSON.parse(localStorage.getItem("pw.pos." + CK) || "{}");
 const phone = matchMedia("(max-width: 760px), (max-width: 900px) and (max-height: 500px)").matches;
 out.phone = phone;
 const longTitle = "A Very Long Section Title ".repeat(8) + "Supercalifragilisticexpialidocious".repeat(3);   // 200자 넘는 영문 제목
 const fill = "실험 결과와 근거 쪽을 설명하는 긴 문장입니다. ".repeat(60);
-for (const k of Object.keys(localStorage)) if (k.startsWith("pw.")) localStorage.removeItem(k);
 localStorage.setItem("pw.fontSize", "1.15");                    // 이전 값(단계 이름이 아님) → 보통으로
 localStorage.setItem("pw.lineHeight", "oops");
 localStorage.setItem("pw.trMode", "pair");                      // 사용자가 이미 고른 값은 휴대폰에서도 따른다
-localStorage.setItem("pw.pos.ck1", JSON.stringify({note: {id: "sec4", r: 0.5}, tr: {id: "p40", r: 0.5}}));
+localStorage.setItem("pw.pos." + CK, JSON.stringify({note: {id: "sec4", r: 0.5}, tr: {id: "p40", r: 0.5}}));
 
 // 해설: 절 6개(둘째 절 제목은 아주 길다) + 목차 선택 상자
 const opts = [Object.assign(document.createElement("option"), {value: "", textContent: "목차 — 절로 가기"})];
@@ -56,13 +60,13 @@ $("tocSelect").replaceChildren(...opts); $("tocSelect").hidden = false;
 const pos = await import(BASE + "pos.js");
 const SEC = "#note > section[id]", sc = $("noteScroll");
 const mkNote = (ck) => pos.trackPos({citekey: ck, kind: "note", scroller: sc, sel: SEC, idOf: (e) => e.id});
-mkNote("ck1").ready();
+mkNote(CK).ready();
 const a = pos.anchorAt(sc, SEC);
 out.restore = {id: a && a.el.id, ratio: a && a.ratio};
 // 스크롤하면 그 자리를 적는다(번역 칸의 값은 그대로 둔다)
 sc.scrollTop += $("sec2").getBoundingClientRect().top - sc.getBoundingClientRect().top + 10;
-await sleep(500);
-out.saved = JSON.parse(localStorage.getItem("pw.pos.ck1"));
+await until(() => stored().note?.id === "sec2");
+out.saved = stored();
 // 깨졌거나 맞지 않는 값은 조용히 맨 위
 out.bad = [];
 for (const v of ["{bad", "[1]", "null", '"x"', '{"note":{"id":5,"r":"x"}}', '{"note":{"id":"nope","r":0.5}}', '{"note":"x"}', '{"note":{"id":"sec3","r":"NaN"}}']) {
@@ -93,7 +97,8 @@ out.aa = {};
 for (const t of ["Explain", "Translate", "Assistant"]) { tabsSel(t); out.aa[t] = getComputedStyle($("aaBtn")).display; }
 tabsSel("Explain");
 const box = $("sheet").querySelector(".sheet"), vp = [innerWidth, innerHeight];
-$("aaBtn").click();
+const settle = () => { getComputedStyle(box).transform; box.getAnimations().forEach((a) => a.finish()); };   // 시트가 다 올라온 자리를 잰다(시간을 쓰지 않아 저장 타이머는 그대로)
+$("aaBtn").click(); settle();
 let r = box.getBoundingClientRect();
 out.sheet = {open: !$("sheet").hidden, aa: !$("sheetAa").hidden, toc: !$("sheetToc").hidden, mode_row: !$("aaModeRow").hidden, expanded: $("aaBtn").getAttribute("aria-expanded"),
   focus: document.activeElement === box, inside: r.left >= -0.5 && r.right <= vp[0] + 0.5 && r.bottom <= vp[1] + 0.5, h: Math.round(r.height), vh: vp[1], width: document.documentElement.scrollWidth};
@@ -103,7 +108,7 @@ tabsSel("Translate"); $("aaBtn").click(); out.sheet.mode_row_translate = !$("aaM
 $("sheet").querySelector(".sheet-back").click(); out.sheet.back_closed = $("sheet").hidden;
 tabsSel("Explain");
 const changes = []; $("tocSelect").addEventListener("change", (e) => changes.push(e.target.value));
-bar.click();
+bar.click(); settle();
 const items = [...$("sheetToc").querySelectorAll("button")];
 r = box.getBoundingClientRect();
 out.toc = {open: !$("sheet").hidden, shown: !$("sheetToc").hidden, n: items.length, current: ($("sheetToc").querySelector("[aria-current]") || {}).textContent, width: document.documentElement.scrollWidth,
@@ -118,16 +123,18 @@ const rows = Array.from({length: 60}, (_, i) => ({id: `p${i + 1}`, page: Math.fl
   src: `English source paragraph ${i + 1}. `.repeat(8), ko: `한국어 번역 문단 ${i + 1}입니다. `.repeat(8)}));
 const detail = {translations: [{run_id: "r1", status: "passed", translation: true, created: "2026-12-01T00:00:00", source: "pipeline"}], default_translation: "r1",
   pdf_available: true, translate_source: "pipeline"};
-const body = {run: {citekey: "ck1"}, citekey: "ck1", title: "T", check: "passed", model: "m", created: "2026-12-01T00:00:00", pages: 10, chunks: 3, totals: {}, stats: {},
+const body = {run: {citekey: CK}, citekey: CK, title: "T", check: "passed", model: "m", created: "2026-12-01T00:00:00", pages: 10, chunks: 3, totals: {}, stats: {},
   glossary: [], warnings: [], reading_order: {}, paragraphs: rows};
 window.fetch = async (url) => new Response(JSON.stringify(String(url).includes("/api/translations/") ? body : {jobs: []}), {status: 200, headers: {"Content-Type": "application/json"}});
 const jumps = [];
 localStorage.setItem("pw.trMode", "pair");
-tr.initTranslate({citekey: "ck1", detail, goToPage: (n) => jumps.push(n)});
+tr.initTranslate({citekey: CK, detail, goToPage: (n) => jumps.push(n)});
 for (let i = 0; i < 60 && document.querySelectorAll("#trDoc .tr-row").length < 60; i++) await sleep(50);
 out.tr = {rows: document.querySelectorAll("#trDoc .tr-row").length, mode_ko_stored_pair: $("trDoc").classList.contains("mode-ko")};   // 저장된 "pair"는 휴대폰에서도 따른다
 $("aaMode").querySelector('[data-mode="ko"]').click();
 out.tr.after_ko = {ko: $("trDoc").classList.contains("mode-ko"), stored: localStorage.getItem("pw.trMode"), pressed: [pressed($("trMode")), pressed($("aaMode"))]};
+await until(() => stored().note?.id === "sec3");                                       // 위에서 옮긴 해설 자리가 저장된 뒤에 숨긴다
+out.tr.note_before = stored().note;
 $("panelExplain").hidden = true; $("panelTranslate").hidden = false;                   // 번역 탭이 처음 보인다 → 읽던 문단으로
 await frames(); await sleep(300);
 const t = pos.anchorAt($("trScroll"), "#trDoc .tr-row[data-id]");
@@ -149,8 +156,8 @@ out.tr.pair = {ko: $("trDoc").classList.contains("mode-ko"), orig: getComputedSt
 $("aaMode").querySelector('[data-mode="ko"]').click();
 const trs = $("trScroll"), p10 = document.querySelector('#trDoc .tr-row[data-id="p10"]');
 trs.scrollTop += p10.getBoundingClientRect().top - trs.getBoundingClientRect().top + 3;
-await sleep(500);
-out.tr.saved = JSON.parse(localStorage.getItem("pw.pos.ck1"));
+await until(() => stored().tr?.id === "p10");
+out.tr.saved = stored();
 out.tr.width = document.documentElement.scrollWidth;
 out.tr.body_top = Math.round(trs.getBoundingClientRect().top);
 
@@ -385,6 +392,101 @@ if (CASE === "main") {
 """
 
 
+# ── 장면 6: 결과가 있을 때의 "다시 생성"(실제 paper.js·translate.js·reader.js·more.js, 모의 작업 실행기) ──
+REGEN = r"""
+const $ = (id) => document.getElementById(id);
+const BASE = "__JS__", CASE = "__CASE__", CK = decodeURIComponent(location.pathname.replace(/^\/paper\//, ""));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (f) => { for (let i = 0; i < 120 && !f(); i++) await sleep(50); return f(); };
+const vis = (e) => !!e && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0;
+const phone = matchMedia("(max-width: 760px), (max-width: 900px) and (max-height: 500px)").matches;
+const [kind, exState, pdf, trState, trPdf] = CASE.split(":");            // state:<해설>:<PDF>:<번역>:<번역 PDF> 또는 흐름 이름
+const tr = kind === "translate" || kind === "running-tr";
+const job = (status, extra = {}) => ({id: "j1", citekey: CK, op: tr ? "translate" : "explain", status, created: "2026-12-01T00:00:00", started: "2026-12-01T00:00:00",
+  stage: tr ? "glossary" : "explain", attempt: 1, chunks: {chunks_total: 3}, ...extra});
+const ex = (id, status = "passed") => ({run_id: id, status, note: status === "passed", created: "2026-12-01T00:00:00", failure_code: status === "passed" ? null : "check_failed"});
+const tx = (id, status = "passed") => ({run_id: id, status, translation: status === "passed", source: "pipeline", created: "2026-12-01T00:00:00", progress: {}});
+const runs = {passed: [ex("r1")], failed: [ex("r0", "failed")], none: []}[exState || "passed"];
+const trs = {passed: [tx("t1")], none: [], interrupted: [tx("t0", "interrupted")]}[trState || "passed"];
+const server = {jobs: kind.startsWith("running") ? [job("running")] : [], posts: 0, cancels: 0, sent: null, exports: [],
+  detail: {citekey: CK, title: "T", pdf: pdf !== "0", pdf_available: trPdf !== "0", runs, default_run: runs.find((r) => r.status === "passed")?.run_id || null,
+    translations: trs, default_translation: trs.find((r) => r.status === "passed")?.run_id || null, translate_source: "pipeline"}};
+const reply = (data, status = 200) => new Response(JSON.stringify(data), {status, headers: {"Content-Type": "application/json"}});
+window.fetch = async (url, opt = {}) => {
+  const u = String(url);
+  if (opt.method === "POST" && u === "/api/jobs") { server.posts++; server.sent = opt.body; await sleep(150); server.jobs = [job("queued")]; return reply(server.jobs[0], 201); }
+  if (opt.method === "POST" && u.endsWith("/cancel")) { server.cancels++; server.jobs = [job("cancelled")]; return reply({}); }
+  if (opt.method === "POST" && u.endsWith("/export")) { server.exports.push(u); return reply({action: "exported", path: "/v/x.md"}); }
+  if (u === "/api/jobs") return reply({jobs: server.jobs});
+  if (u.startsWith("/api/papers/")) return reply(server.detail);
+  if (u.startsWith("/api/notes/")) { const id = u.split("/").pop(); return reply({run: {citekey: CK, source: "pipeline", status: "passed"}, title: "T", frontmatter: {check: "passed"}, stats: {}, warnings: [], preface_html: "",
+    sections: [{id: "sec1", heading: "1. 기본정보", html: `<p>본문 ${id}</p>`}]}); }
+  if (u.startsWith("/api/translations/")) { const id = u.split("/").pop(); return reply({run: {citekey: CK}, citekey: CK, title: "T", check: "passed", pages: 1, totals: {}, stats: {}, glossary: [], warnings: [], reading_order: {},
+    paragraphs: [{id: "p1", page: 1, pages: [1], kind: "text", src: "s", ko: `번역 ${id}`}]}); }
+  return new Promise(() => {});
+};
+window.pdfjsViewer = {EventBus: class { on() {} }, PDFLinkService: class { setViewer() {} setDocument() {} }, PDFViewer: class { setDocument() {} }, LinkTarget: {BLANK: 2}};
+window.pdfjsLib = {GlobalWorkerOptions: {}, getDocument: () => ({promise: Promise.resolve({})})};
+await import(BASE + "more.js");
+await import(BASE + "paper.js");
+const top = () => $(tr ? "trGen" : "exRegen");
+const offered = (e) => {                                      // 넓은 화면은 도구줄, 휴대폰은 ⋯ 안
+  if (!phone) return vis(e);
+  $("moreBtn").click(); const on = vis(e); $("moreBtn").click(); return on;
+};
+const open = () => { if (phone) $("moreBtn").click(); top().click(); };
+const sheetOpen = () => !$("sheet").hidden;
+const statusBox = () => $(tr ? "trStatus" : "exStatus");
+// 화면이 작업을 받아 그렸는지(서버 흉내의 jobs만 보면 POST 응답 전이라 옛 상태 줄의 "이어 하기"가 남아 있다)
+const shownJob = (status) => until(() => statusBox().dataset.view?.startsWith(`job:j1:${status}:`));
+const snap = () => ({ck: CK, top: Math.round($(tr ? "trScroll" : "noteScroll").getBoundingClientRect().top), bar: vis($("secBar")), posts: server.posts, cancels: server.cancels, sheet: sheetOpen(), disabled: top().disabled, label: top().textContent, offered: offered(top()), note: $("note").textContent, doc: $("trDoc").textContent,
+  status: $(tr ? "trStatus" : "exStatus").hidden ? "" : $(tr ? "trStatus" : "exStatus").textContent, width: document.documentElement.scrollWidth});
+if (kind === "state") {
+  await until(() => (server.detail.default_run ? document.querySelector("#note section") : $("exGenBody")));
+  await sleep(300);
+  out.ex = {regen: offered($("exRegen")), body: vis($("exGenBody"))};
+  $("tabTranslate").click(); await sleep(200);
+  out.tr = {top: offered($("trGen")), label: $("trGen").textContent, body: vis($("trGenBody")),
+    resume: [...$("trStatus").querySelectorAll("button")].some((b) => b.textContent === "이어 하기")};
+} else {
+  await until(() => document.querySelector(tr ? "#trDoc .tr-row" : "#note section"));
+  if (tr) $("tabTranslate").click();
+  if (kind.startsWith("running")) await shownJob("running");
+  await sleep(300);
+  out.first = snap();
+  if (!kind.startsWith("running")) {
+    open(); await sleep(400);
+    const acts = [...$("sheetRegen").querySelectorAll("button")], r = $("sheet").querySelector(".sheet").getBoundingClientRect();
+    out.ask = {shown: vis($("sheetRegen")), title: $("sheetTitle").textContent, text: $("regenText").textContent, h: acts.map((b) => Math.round(b.getBoundingClientRect().height)),
+      inside: r.left >= -0.5 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5, ...snap()};
+    acts[0].click(); await sleep(300); out.no = [snap()];                                                    // 취소
+    open(); document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true})); await sleep(300); out.no.push(snap());
+    open(); $("sheet").querySelector(".sheet-back").click(); await sleep(300); out.no.push(snap());
+    const yes = async () => { open(); $("regenGo").click(); await shownJob("queued"); };
+    open(); $("regenGo").click(); $("regenGo").click(); $("regenGo").click();                                 // 연달아
+    await sleep(50); top().click();                                                                          // 요청 중에는 막혀 있다
+    await shownJob("queued"); out.yes = {sent: server.sent, ...snap()};
+    server.jobs = [job("running")]; await shownJob("running"); out.running = snap();
+    server.jobs = [job("failed")];
+    if (tr) server.detail = {...server.detail, translations: [tx("t2", "failed"), tx("t1")]}; else server.detail = {...server.detail, runs: [ex("r2", "failed"), ex("r1")]};
+    await until(() => !top().disabled); await sleep(100);
+    out.failed = {resume: [...$("trStatus").querySelectorAll("button")].some((b) => b.textContent === "이어 하기"), ...snap()};
+    await yes(); [...statusBox().querySelectorAll("button")].find((b) => b.textContent === "취소").click();                  // 상태 줄의 취소
+    await until(() => !top().disabled); await sleep(100); out.cancelled = snap();
+    await yes(); server.jobs = [job("failed", {run_id: null, message: "입력 오류: 시험"})];
+    await until(() => !top().disabled); await sleep(100); out.norun = snap();
+    await yes(); server.jobs = [job("passed", {note_run_id: "n9"})];
+    if (tr) server.detail = {...server.detail, translations: [tx("n9"), tx("t1")], default_translation: "n9"};
+    else server.detail = {...server.detail, runs: [ex("n9"), ex("r1")], default_run: "n9"};
+    await until(() => $(tr ? "trDoc" : "note").textContent.includes("n9")); await sleep(200);
+    const sel = $(tr ? "trRun" : "runSelect");
+    out.done = {select: [sel.hidden, sel.options.length, sel.value], ...snap()};
+    if (!tr) { $("exportBtn").click(); await sleep(200); out.exports = server.exports; }
+  }
+}
+"""
+
+
 def run_page(chrome, html_name, script, extra=(), sizes=SIZES_M, prefix="pw-mobile-"):
     tmp = tempfile.TemporaryDirectory(prefix=prefix, ignore_cleanup_errors=True)
     html = page_of(html_name) if html_name else "<!doctype html><html><head><meta charset='utf-8'></head><body></body></html>"
@@ -430,7 +532,8 @@ class MobileUiTests(unittest.TestCase):
                 self.assertEqual(r["tr"]["restore"]["id"], "p40")                  # 숨은 탭이었다가 보이면 읽던 문단으로
                 self.assertAlmostEqual(r["tr"]["restore"]["ratio"], 0.5, delta=0.08)
                 self.assertEqual(r["tr"]["saved"]["tr"]["id"], "p10")
-                self.assertEqual(r["tr"]["saved"]["note"]["id"], "sec2")
+                self.assertEqual(r["tr"]["note_before"]["id"], "sec3")
+                self.assertEqual(r["tr"]["saved"]["note"], r["tr"]["note_before"])   # 번역 자리를 저장해도 해설 자리는 그대로
 
     # ── 읽기 설정 ──
     def test_reading_settings_follow_old_and_bad_stored_values_and_stay_in_sync(self):
@@ -774,6 +877,74 @@ class ExplainButtonTests(unittest.TestCase):
             self.assertEqual((s["body"], s["disabled"], r["clicked"]), (True, True, 0), (key, s))
             self.assertIn("PDF가 없어", s["text"], key)
             self.assertLessEqual(s["width"], w, key)
+
+
+REGEN_STATES = (("passed", 1, "passed", 1), ("passed", 0, "passed", 1), ("failed", 1, "none", 1), ("failed", 0, "none", 0),
+                ("none", 1, "interrupted", 1), ("none", 0, "interrupted", 0))                 # 해설, PDF(citekey), 번역, 번역에 쓸 PDF
+REGEN_SIZES = [(390, 844), (360, 640), (1440, 900)]
+
+
+@unittest.skipUnless(find_chrome(), "Chrome 없음")
+class RegenerateTests(unittest.TestCase):
+    """통과한 결과가 있으면 "다시 생성"(휴대폰은 ⋯ 안)이고 한 번 확인받은 뒤에만 요청한다. 실패·취소해도 보던 결과가 남는다."""
+
+    @classmethod
+    def setUpClass(cls):
+        chrome = find_chrome()
+        cases = ["explain", "translate", "running", "running-tr"] + ["state:%s:%d:%s:%d" % s for s in REGEN_STATES]
+        cls.res = {c: run_page(chrome, "paper.html", REGEN.replace("__CASE__", c), sizes=REGEN_SIZES) for c in cases}
+
+    def each(self, case):
+        self.assertEqual(sorted(self.res[case]), sorted(f"{w}x{h}" for w, h in REGEN_SIZES))
+        for key, r in self.res[case].items():
+            self.assertNotIn("error", r, f"{case} {key}: {r.get('error')}")
+            w, h = r["vp"]
+            yield r, w, is_phone(w, h)
+
+    def test_buttons_follow_the_results_there_are(self):
+        for ex, pdf, trs, tr_pdf in REGEN_STATES:
+            for r, _, phone in self.each("state:%s:%d:%s:%d" % (ex, pdf, trs, tr_pdf)):
+                self.assertEqual(r["ex"], {"regen": ex == "passed" and bool(pdf), "body": ex != "passed"}, r)
+                again = trs == "passed"
+                self.assertEqual(r["tr"], {"top": bool(tr_pdf) and (again or not phone), "label": "번역 다시 생성" if again else "번역 생성",
+                                           "body": not again, "resume": trs == "interrupted"}, r)
+
+    def test_confirmed_once_and_old_result_stays(self):
+        for case, noun, old in (("explain", "해설", "본문 r1"), ("translate", "번역", "번역 t1")):
+            field = "note" if case == "explain" else "doc"
+            for r, w, phone in self.each(case):
+                self.assertEqual((r["first"]["offered"], r["first"]["label"], r["first"]["posts"]), (True, f"{noun} 다시 생성", 0), r["first"])
+                ask = r["ask"]
+                self.assertEqual((ask["shown"], ask["title"], ask["posts"], ask["inside"]), (True, f"{noun} 다시 생성", 0, True), ask)
+                for word in (f"이미 통과한 {noun}", "비용"):
+                    self.assertIn(word, ask["text"])
+                self.assertTrue(all(h >= 44 for h in ask["h"]), ask["h"])
+                self.assertEqual([(s["posts"], s["sheet"]) for s in r["no"]], [(0, False)] * 3, "취소·Esc·바깥")
+                self.assertEqual((r["yes"]["posts"], r["yes"]["disabled"], r["yes"]["sheet"]), (1, True, False), r["yes"])
+                self.assertEqual(json.loads(r["yes"]["sent"]), {"citekey": r["yes"]["ck"]} | ({"op": "translate"} if case == "translate" else {}))
+                for stage in ("yes", "running", "failed", "cancelled", "norun"):
+                    self.assertIn(old, r[stage][field], (stage, r[stage]))
+                    self.assertLessEqual(r[stage]["width"], w, stage)
+                self.assertIn("실패", r["failed"]["status"])
+                self.assertEqual(r["failed"]["resume"], case == "translate")
+                self.assertEqual(r["cancelled"]["cancels"], 1, r["cancelled"])
+                self.assertIn("입력 오류: 시험", r["norun"]["status"])
+                self.assertIn("n9", r["done"][field])
+                self.assertEqual(r["done"]["select"], [False, 2, "n9"])
+                self.assertEqual((r["done"]["label"], r["done"]["disabled"], r["done"]["posts"]), (f"{noun} 다시 생성", False, 4), r["done"])
+                if case == "explain":
+                    self.assertEqual(r["exports"], ["/api/runs/n9/export"], "내보내기는 새 해설 하나만")
+
+    def test_progress_survives_reload(self):
+        for case, old, field, stage in (("running", "본문 r1", "note", "해설 생성·점검"), ("running-tr", "번역 t1", "doc", "용어집")):
+            for r, _, phone in self.each(case):
+                s = r["first"]
+                if phone:                                          # 상태 줄이 있어도 위 고정 영역은 화면의 20% 이하
+                    self.assertLessEqual(s["top"], r["vp"][1] * 0.2, s)
+                    self.assertFalse(s["bar"], s)
+                self.assertIn(stage, s["status"])
+                self.assertIn(old, s[field])
+                self.assertEqual((s["disabled"], s["posts"]), (True, 0), s)
 
 
 if __name__ == "__main__":

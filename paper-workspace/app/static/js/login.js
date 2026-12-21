@@ -4,6 +4,7 @@ const form = document.getElementById("loginForm");
 const pw = document.getElementById("pw");
 const msg = document.getElementById("msg");
 const submit = document.getElementById("submit");
+document.addEventListener("touchstart", () => {}, { passive: true });   // iOS Safari는 touch 처리기가 있어야 :active를 건다
 
 // 로그인 뒤 갈 곳: 같은 서버의 경로만("/"로 시작하고 "//"·"/\"는 아님). 그 밖은 목록으로.
 function nextPath() {

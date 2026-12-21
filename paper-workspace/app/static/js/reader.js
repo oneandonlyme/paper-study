@@ -2,6 +2,7 @@
 //  - 본문 위에 뜬 "Aa" 단추 → 작은 시트(읽기 설정): 글자 크기·줄 간격(view.js)·번역 보기 방식(translate.js)·화면 색(theme.js). ⋯ 안의 단추와 같은 값을 쓴다.
 //  - 해설 위의 얇은 "현재 절 ▾" 줄 → 시트에 절 목록(⋯ 안의 #tocSelect 선택 상자를 그대로 쓴다: 고르면 그 상자의 change 처리기가 그 절로 간다).
 // 넓은 화면에서는 이 단추·줄이 CSS로 숨어 있어 아무 일도 일어나지 않는다(app.css 휴대폰 막대와 같은 경계).
+//  - 시트는 "다시 생성" 확인 칸으로도 쓴다(ask, 모든 폭).
 import { anchorAt } from "./pos.js";
 
 const $ = (id) => document.getElementById(id);
@@ -9,16 +10,20 @@ export const SECTION_SEL = "#note > section[id]";
 
 export function initReader() {
   const sheet = $("sheet"), box = sheet.querySelector(".sheet"), tocSelect = $("tocSelect"), bar = $("secBar"), name = $("secName"), list = $("sheetToc");
-  let opener = null;
+  let opener = null, answer = null;                        // answer: 확인 칸을 기다리는 쪽
   const inertOf = (id, on) => { const e = id === "split" ? $("split") : document.querySelector(".topbar"); if (e) e.inert = on; };
 
-  function show(which, by) {
+  function show(which, by, title) {
     opener = by;
     $("sheetAa").hidden = which !== "aa";
     list.hidden = which !== "toc";
-    $("sheetTitle").textContent = which === "aa" ? "읽기 설정" : "절로 가기";
+    $("sheetRegen").hidden = which !== "regen";
+    if (which === "regen") box.setAttribute("aria-describedby", "regenText");     // 비용 안내를 화면 읽기 도구도 읽게
+    else box.removeAttribute("aria-describedby");
+    $("sheetTitle").textContent = title || (which === "aa" ? "읽기 설정" : "절로 가기");
     if (which === "aa") $("aaModeRow").hidden = $("tabTranslate").getAttribute("aria-selected") !== "true";   // 번역 보기 방식은 번역 탭에서만
-    else fillToc();
+    else if (which === "toc") fillToc();
+    sheet.classList.remove("instant");
     sheet.hidden = false;
     list.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });   // 보이게 된 뒤에 맞춘다
     by.setAttribute("aria-expanded", "true");
@@ -26,12 +31,15 @@ export function initReader() {
     box.focus({ preventScroll: true });
   }
 
-  function hide() {
+  function hide(instant = false) {
     if (sheet.hidden) return;
+    sheet.classList.toggle("instant", instant);                                   // 키보드(Esc)로 닫을 때는 움직이지 않는다
     sheet.hidden = true;
     for (const id of ["split", "topbar"]) inertOf(id, false);
     opener?.setAttribute("aria-expanded", "false");
-    opener?.focus({ preventScroll: true });
+    (opener?.getClientRects().length ? opener : $("moreBtn"))?.focus({ preventScroll: true });   // ⋯ 안의 단추는 상자와 함께 숨는다
+    answer?.(false);                                          // 닫기·취소·바깥·Esc = 하지 않음
+    answer = null;
   }
 
   function fillToc() {
@@ -55,8 +63,14 @@ export function initReader() {
     hide();
   });
   sheet.addEventListener("click", (e) => { if (e.target.closest("[data-sheet-close]")) hide(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !sheet.hidden) { e.preventDefault(); hide(); } });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !sheet.hidden) { e.preventDefault(); hide(true); } });
   $("aaBtn").addEventListener("click", () => show("aa", $("aaBtn")));
+  $("regenGo").addEventListener("click", () => {
+    const yes = answer;
+    answer = null;
+    hide();
+    yes?.(true);
+  });
   bar.addEventListener("click", () => show("toc", bar));
 
   // 지금 절: 맨 위 선이 걸친 절의 이름(없으면 "맨 위")
@@ -72,6 +86,11 @@ export function initReader() {
   new ResizeObserver(() => { raf ||= requestAnimationFrame(update); }).observe($("noteScroll"));
 
   return {
+    // 한 번 확인받는다: "다시 생성"만 true
+    ask(title, text, by) {
+      $("regenText").textContent = text;
+      return new Promise((res) => { show("regen", by, title); answer = res; });
+    },
     // 해설을 새로 그린 뒤(절 목록이 바뀐 뒤) 부른다. 절이 없으면(해설 없음·오류) 줄을 숨긴다
     refresh() {
       bar.hidden = tocSelect.options.length < 2;

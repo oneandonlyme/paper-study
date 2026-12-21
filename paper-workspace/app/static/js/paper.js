@@ -181,14 +181,14 @@ async function showRun(runId) {
   }
 }
 
-// 해설이 없을 때: 번역 탭과 같은 생성 단추·상태 줄(genflow.js). 끝나면 onNote(run ID)로 그 자리에서 연다
-function renderNoNote(detail, onNote) {
-  $("toc").innerHTML = "";
+// 해설 생성·다시 생성: 번역 탭과 같은 단추·상태 줄(genflow.js). 해설이 없으면 본문 단추, 통과한 해설이 있으면 해설 도구줄(휴대폰은 ⋯)의
+// "해설 다시 생성". 끝나면 onNote(run ID, detail)로 그 자리에서 연다. shown: 이미 해설(또는 그 오류)을 보이는 중
+function initExplainGen(detail, { shown, ask, onNote }) {
   const st = { detail, job: null, timer: null, posting: false, hold: false };
   // 작업이 없을 때 상태 줄: 통과하지 못한 최근 실행
   const lastRunLine = (view) => {
     const r = (st.detail.runs || [])[0];
-    if (!r || r.status === "passed") return false;
+    if (!r || r.status === "passed" || (shown && !st.ran)) return false;   // 해설을 보며 연 화면은 여기서 돌린 작업의 결과만
     view(`run:${r.run_id}:${r.status}`, () => {
       const box = $("exStatus");
       box.classList.add("warn");
@@ -206,7 +206,12 @@ function renderNoNote(detail, onNote) {
     return `${stage} · ${elapsed(j.started)} 경과${j.cancel_requested ? " · 취소 중" : ""}`;
   };
   const flow = genFlow({
-    st, citekey, noun: "해설", p: "ex", box: $("exStatus"), host: $("note"),
+    st, citekey, noun: "해설", p: "ex", box: $("exStatus"), host: $("note"), top: $("exRegen"),
+    redo: {
+      only: true,
+      has: (d) => Boolean(d.default_run),
+      ask: (by) => ask("해설 다시 생성", "이미 통과한 해설이 있습니다. 다시 만들면 AI를 다시 불러 비용이 다시 듭니다. 만드는 동안과 실패·취소한 뒤에도 지금 해설은 그대로 남습니다.", by),
+    },
     cost: "AI(기본 Claude, AI 모델 설정에서 바꿈)를 도구 없이 1번 부르고, 점검에 걸리면 오류를 붙여 1번 더 부릅니다. 통과한 해설은 노트 폴더/에 사본이 생깁니다. 긴 논문은 시간·비용이 더 듭니다.",
     noPdf: "papers에 PDF가 없어 citekey로는 만들 수 없습니다. 목록 화면에서 PDF를 올려 만드세요.",
     hasPdf: (d) => d.pdf,
@@ -215,8 +220,10 @@ function renderNoNote(detail, onNote) {
     last: lastRunLine,
     jobText,
     cancelTitle: "실행 중인 paper_run과 하위 프로세스를 모두 끝낸다(run은 interrupted로 남는다)",
-    onEnd: async (done) => {
-      if (st.detail.default_run) { await onNote(st.detail.default_run); return; }
+    onEnd: async (done) => {                                   // 통과한 새 run을 연다. 실패·취소면 보던 것을 그대로 둔다
+      st.ran = true;
+      const next = done?.status === "passed" && done.note_run_id ? done.note_run_id : !shown && st.detail.default_run;
+      if (next) { shown = true; await onNote(next, st.detail); return; }
       // run을 만들지 못하고 끝난 실패(입력·설정 오류)는 상태 줄에 남지 않으므로 작업의 사유를 본문에 보인다
       const err = $("exEmptyError");
       if (err && done?.status === "failed" && done.message && !(st.detail.runs || []).some((r) => r.run_id === done.run_id)) {
@@ -225,8 +232,22 @@ function renderNoNote(detail, onNote) {
       }
     },
   });
-  flow.renderEmpty();
+  if (!shown) {
+    $("toc").innerHTML = "";
+    flow.renderEmpty();
+  }
   flow.poll();
+}
+
+// 점검을 통과한 해설이 여러 판이면 고를 수 있게
+function fillRunSelect(runs, current) {
+  const passed = (runs || []).filter((r) => r.status === "passed" && r.note);
+  if (passed.length < 2) return;
+  const sel = $("runSelect");
+  sel.innerHTML = passed.map((r) => `<option value="${esc(r.run_id)}">${esc(fmtTime(r.created))} · ${esc(r.run_id)}</option>`).join("");
+  sel.value = current || "";
+  sel.hidden = false;
+  sel.onchange = () => { location.search = `?run=${encodeURIComponent(sel.value)}`; };
 }
 
 // 좁은 화면의 목차: 절 링크 줄 대신 선택 상자(글자는 textContent로만 넣는다)
@@ -294,7 +315,9 @@ try {
 function setupExport(runId) {
   const btn = $("exportBtn");
   btn.hidden = false;
-  btn.addEventListener("click", async () => {
+  btn.disabled = false;
+  $("exportMsg").textContent = "";
+  btn.onclick = async () => {                                 // 다시 만든 해설을 열면 새 run으로 바꿔 끼운다(쌓지 않는다)
     btn.disabled = true;
     $("exportMsg").textContent = "내보내는 중…";
     try {
@@ -306,7 +329,7 @@ function setupExport(runId) {
       $("exportMsg").textContent = e.message;
       btn.disabled = false;
     }
-  });
+  };
 }
 
 // ── 읽음 표시: 누른 것만 저장한다. 내 기록이 있으면 제안만 하고 저절로 켜지 않는다 ──
@@ -355,7 +378,7 @@ async function main() {
   document.title = `${detail.title} · 논문 작업공간`;
   setupRead(detail.citekey);                                   // 기다리지 않는다(느리거나 실패해도 보기를 막지 않음)
   $("title").innerHTML = `${esc(detail.title)}<span class="ck">${esc(detail.citekey)}</span>`;
-  initTranslate({ citekey, detail, goToPage });                // 번역 탭은 해설과 따로 동작한다
+  initTranslate({ citekey, detail, goToPage, ask: reader.ask });   // 번역 탭은 해설과 따로 동작한다
   initAssistant({ citekey, detail, goToPage });                // 조교 탭도 따로 동작한다
   initRelated({ citekey });                                    // 연관 논문 탭: 탭을 처음 볼 때 조회한다
   const cover = initCover({ citekey, panel: $("panelExplain"), cover: $("explainCover"), open: $("explainOpen"), toTutor: $("explainToTutor"), tutorTab: $("tabTutor") });
@@ -374,14 +397,7 @@ async function main() {
     return;
   }
   const runId = requested || detail.default_run;
-  const passed = (detail.runs || []).filter((r) => r.status === "passed" && r.note);
-  if (passed.length > 1) {                                   // 해설이 여러 판이면 고를 수 있게
-    const sel = $("runSelect");
-    sel.innerHTML = passed.map((r) => `<option value="${esc(r.run_id)}">${esc(fmtTime(r.created))} · ${esc(r.run_id)}</option>`).join("");
-    sel.value = runId || "";
-    sel.hidden = false;
-    sel.addEventListener("change", () => { location.search = `?run=${encodeURIComponent(sel.value)}`; });
-  }
+  fillRunSelect(detail.runs, runId);
 
   let pdfUrl = detail.pdf ? `/api/pdf?citekey=${encodeURIComponent(citekey)}` : null;
   let mindmapRun = null;                                     // 마인드맵은 공용 기록의 점검 통과 해설만(paper_run mindmap)
@@ -390,13 +406,19 @@ async function main() {
     const shown = await showRun(runId);
     if (shown.pdfUrl) pdfUrl = shown.pdfUrl;                 // 해설이 가리키는 PDF(frontmatter pdf)를 우선한다
     mindmapRun = shown.mindmapRun;
-  } else {
-    renderNoNote(detail, async (id) => {                     // 화면에서 만든 해설이 끝났다: 새로고침 없이 연다
+  }
+  initExplainGen(detail, {
+    shown: Boolean(runId), ask: reader.ask,
+    onNote: async (id, now) => {                             // 화면에서 만든 해설이 끝났다: 새로고침 없이 연다
+      const url = new URL(location.href);
+      url.searchParams.delete("run");                          // 옛 판을 골라 보던 주소면 새 판으로 남긴다
+      history.replaceState(null, "", url);
+      fillRunSelect(now.runs, id);
       const shown = await showRun(id);
       if (!pdfUrl && shown.pdfUrl) loadPdf(pdfUrl = shown.pdfUrl);   // 열 때 PDF가 없었으면(업로드 해설 대기) 지금 연다
       if (shown.mindmapRun) mindmap.setRun(shown.mindmapRun);
-    });
-  }
+    },
+  });
   mindmap = initMindmap({ runId: mindmapRun, canExport: Boolean(mindmapRun), goToPage, citekey });
   if (!pdfUrl && detail.pdf_available) pdfUrl = `/api/pdf?citekey=${encodeURIComponent(citekey)}`;
   if (pdfUrl) loadPdf(pdfUrl);
