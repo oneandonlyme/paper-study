@@ -1,7 +1,8 @@
 // 번역 탭: 원문·번역 나란히 / 번역만, 문단을 누르면 왼쪽 PDF가 그 쪽으로 간다.
 // 번역 생성은 기존 작업 실행기(한 번에 1건, 취소 가능)를 쓰고 덩어리 진행(n/N)을 보여 준다. 중단·실패한 run은 이어 한다.
 // 서버 JSON의 글(원문·번역·용어)은 모두 textContent로만 넣는다(HTML로 해석하지 않는다, 링크도 만들지 않는다).
-import { getJSON, postJSON, fmtTime, elapsed } from "./common.js";
+import { getJSON, postJSON, fmtTime, elapsed, RUN_LABEL } from "./common.js";
+import { el, badge, genFlow } from "./genflow.js";
 import { PHONE_QUERY } from "./view.js";
 import { trackPos } from "./pos.js";
 
@@ -11,19 +12,6 @@ const KIND_LABEL = {
   references: "참고문헌", furniture: "머리말·꼬리말",
 };
 const ORIGINAL_ONLY = new Set(["references", "furniture"]);
-const RUN_LABEL = { passed: "통과", failed: "실패", interrupted: "중단", running: "실행 중", created: "생성됨" };
-const POLL_MS = 2000;
-
-function el(tag, cls, text) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined && text !== null) e.textContent = String(text);
-  return e;
-}
-
-function badge(text, cls = "") {
-  return el("span", `badge ${cls}`.trim(), text);
-}
 
 // 보기 방식: 사용자가 고른 값(pw.trMode "ko"|"pair")이 있으면 그것을, 없거나 엉뚱한 값이면 휴대폰은 "번역만", 넓은 화면은 "나란히"(지금까지와 같다)
 export function trModeFor(saved, phone) {
@@ -125,47 +113,6 @@ export function initTranslate({ citekey, detail, goToPage }) {
     if (st.runId) sel.value = st.runId;
   }
   $("trRun").addEventListener("change", (e) => loadRun(e.target.value));
-
-  // 번역이 없을 때의 본문: 안내와 "번역 생성" 단추. 상태에 따른 글·단추는 syncGen이 맞춘다
-  function renderEmpty() {
-    const box = el("div", "no-note tr-empty");
-    const title = el("h2"), lead = el("p"), btn = el("button", "btn primary", "번역 생성"), resume = el("p", "small warn-text"), err = el("p", "form-msg bad");
-    title.id = "trEmptyTitle";
-    title.tabIndex = -1;
-    lead.id = "trEmptyText";
-    btn.id = "trGenBody";
-    btn.type = "button";
-    btn.addEventListener("click", generate);
-    resume.id = "trEmptyResume";
-    resume.append(el("span", null, "새로 생성하면 처음부터 다시 비용이 듭니다. 끝난 덩어리를 살리려면 상태 줄의 \"이어 하기\"를 누릅니다."),
-      el("span", "phone-only", "\"이어 하기\" 단추는 오른쪽 위 ⋯ 안에 있습니다."));
-    err.id = "trEmptyError";
-    err.hidden = true;
-    err.setAttribute("role", "alert");
-    box.append(title, lead,
-      el("p", "muted small", "덩어리(몇 쪽)마다 AI(기본 Claude, AI 모델 설정에서 바꿈)를 도구 없이 1번 부르고, 점검(숫자·인용·수식·누락·쪽)에 걸리면 오류를 붙여 1번 더 부릅니다. 통과한 결과만 저장합니다. 비용은 끝난 뒤 표시됩니다."),
-      resume, btn, err);
-    $("trDoc").replaceChildren(box);
-    syncGen();
-    btn.disabled = true;                                      // 첫 작업 확인(poll) 전에는 못 누른다
-  }
-
-  // 위(⋯ 안) 단추와 본문 단추는 같은 조건으로 막는다
-  function syncGen() {
-    const j = st.job, pdf = st.detail.pdf_available;
-    const off = Boolean(j) || st.posting || !pdf;
-    $("trGen").disabled = off;
-    const btn = $("trGenBody");
-    $("trGen").closest(".tr-toolbar").classList.toggle("no-tr", Boolean(btn));   // 휴대폰 ⋯에서는 뺀다(app.css)
-    if (!btn) return;                                         // 번역을 보고 있다
-    btn.disabled = off;
-    btn.hidden = Boolean(j);
-    $("trEmptyTitle").textContent = !j ? "번역이 아직 없습니다" : j.status === "queued" ? "번역이 대기 중입니다" : "번역을 만드는 중입니다";
-    $("trEmptyText").textContent = j ? "끝나면 여기에 번역이 나옵니다. 진행은 위 상태 줄에 보입니다. 다른 화면을 봐도 됩니다."
-      : pdf ? "\"번역 생성\"을 누르면 만듭니다. 생성 중에도 다른 화면을 봐도 됩니다." : "이 논문의 PDF가 없어 번역할 수 없습니다.";
-    const last = latestRun();
-    $("trEmptyResume").hidden = Boolean(j) || st.hold || !(last && (last.status === "interrupted" || last.status === "failed") && last.source === st.detail.translate_source);
-  }
 
   function renderHead(d) {
     const head = el("div", "note-head");
@@ -282,25 +229,14 @@ export function initTranslate({ citekey, detail, goToPage }) {
     }
   }
 
-  // ── 생성·진행·취소·이어 하기 ──
-  function myJob(jobs) {
-    return jobs.find((j) => j.citekey === citekey && (j.op === "translate" || j.op === "resume")
-      && (j.status === "queued" || j.status === "running")) || null;
-  }
-
+  // ── 생성·진행·취소·이어 하기(흐름은 genflow.js) ──
   function latestRun() {
     return (st.detail.translations || [])[0] || null;
   }
 
-  // 진행 칸은 보기(작업·상태)가 바뀔 때만 새로 만들고, 폴링 때는 글자·막대만 고친다(버튼 요소가 바뀌어 클릭이 빠지지 않게)
-  function statusView(box, key, build) {
-    if (box.dataset.view !== key) {
-      box.replaceChildren();
-      box.className = "tr-status";
-      build();
-      box.dataset.view = key;
-    }
-    box.hidden = false;
+  function resumable() {
+    const last = latestRun();
+    return Boolean(last && (last.status === "interrupted" || last.status === "failed") && last.source === st.detail.translate_source);
   }
 
   function jobText(j) {
@@ -315,129 +251,62 @@ export function initTranslate({ citekey, detail, goToPage }) {
       + `${c.cost_unknown ? ` · 비용 미확인 ${c.cost_unknown}회` : ""} · ${elapsed(j.started)} 경과${j.cancel_requested ? " · 취소 중" : ""}`;
   }
 
-  function renderStatus(jobsData) {
-    const box = $("trStatus");
-    const j = st.job;
-    if (jobsData) st.hold = Boolean(jobsData.hold);
-    syncGen();
-    if (j) {
-      statusView(box, `job:${j.id}:${j.status}:${j.cancel_requested ? 1 : 0}`, () => {
-        box.classList.add("run");
-        const line = el("div", "tr-status-line");
-        line.append(badge(j.status === "running" ? "실행 중" : "대기", j.status === "running" ? "run" : "muted"),
-          el("span", "tr-status-text"), el("code", "small tr-status-run"));
-        if (!j.cancel_requested) {
-          const b = el("button", "btn small ghost", "취소");
-          b.type = "button";
-          b.title = j.status === "running" ? "실행 중인 paper_run과 하위 프로세스를 모두 끝낸다(run은 interrupted로 남고 이어 할 수 있다)" : "대기 작업 취소";
-          b.addEventListener("click", async () => {
-            b.disabled = true;
-            try { await postJSON(`/api/jobs/${encodeURIComponent(j.id)}/cancel`); } catch (e) { box.append(el("div", "form-msg bad", e.message)); }
-            poll();
-          });
-          line.append(b);
-        }
-        const bar = el("div", "tr-bar");
-        bar.append(el("span"));
-        box.append(line, bar);
-      });
-      const c = j.chunks || {};
-      box.querySelector(".tr-status-text").textContent = jobText(j);
-      box.querySelector(".tr-status-run").textContent = j.run_id || "";
-      box.querySelector(".tr-bar span").style.width = `${c.chunks_total ? Math.round((100 * (c.chunks_done || 0)) / c.chunks_total) : 0}%`;
-      return;
-    }
-    if (jobsData && jobsData.hold) {
-      statusView(box, `hold:${jobsData.hold.since}`, () => box.append(el("div", "error-box", `다음 작업 보류: ${jobsData.hold.reason}`)));
-      return;
-    }
+  // 작업이 없을 때 상태 줄: 중단·실패한 최근 run(이어 하기)
+  function lastRunLine(view, poll) {
     const last = latestRun();
-    if (last && (last.status === "interrupted" || last.status === "failed")) {
-      statusView(box, `run:${last.run_id}:${last.status}`, () => {
-        box.classList.add("warn");
-        const line = el("div", "tr-status-line");
-        const p = last.progress || {};
-        line.append(badge(RUN_LABEL[last.status] || last.status, last.status === "failed" ? "bad" : "warn"),
-          el("span", null, `최근 번역 run: 끝난 덩어리 ${p.chunks_done ?? 0}/${p.chunks_total ?? "?"} · 호출 ${p.calls ?? 0}회 · ${last.failure_code || ""}`),
-          el("code", "small", last.run_id));
-        if (last.source === st.detail.translate_source) {
-          const b = el("button", "btn small", "이어 하기");
-          b.type = "button";
-          b.title = "끝난 덩어리는 다시 부르지 않고 남은 덩어리만 번역한다(paper_run resume)";
-          b.addEventListener("click", async () => {
-            b.disabled = true;
-            try { await postJSON(`/api/runs/${encodeURIComponent(last.run_id)}/resume`); poll(); } catch (e) { box.append(el("div", "form-msg bad", e.message)); b.disabled = false; }
-          });
-          line.append(b);
-        }
-        box.append(line);
-        if (last.failure_detail) box.append(el("div", "small muted", String(last.failure_detail).slice(0, 300)));
-      });
-      return;
-    }
-    box.hidden = true;
-    box.dataset.view = "";
-  }
-
-  async function refreshDetail() {
-    try {
-      st.detail = await getJSON(`/api/papers/${encodeURIComponent(citekey)}`);
-      return true;
-    } catch { return false; }                                 // 다음 확인 때 다시
-  }
-
-  async function poll() {
-    clearTimeout(st.timer);
-    let data = null;
-    try {
-      data = await getJSON("/api/jobs");
-      const was = st.job;
-      st.job = myJob(data.jobs || []);
-      if (was && !st.job) {                                     // 방금 끝났다: 목록을 다시 읽어 새 run을 연다
-        if (!(await refreshDetail())) st.job = was;               // 결과를 못 읽었으면 단추를 막은 채 다시
-        const done = (data.jobs || []).find((j) => j.id === was.id);
-        const fresh = !st.job && done && done.status === "passed" && done.note_run_id;
-        if (fresh && passedRuns().some((r) => r.run_id === done.note_run_id)) await loadRun(done.note_run_id);
-        else if (!st.job && !st.runId && st.detail.default_translation) await loadRun(st.detail.default_translation);
-      } else if (st.job && st.job.status === "running") {
-        await refreshDetail();
+    if (!last || (last.status !== "interrupted" && last.status !== "failed")) return false;
+    view(`run:${last.run_id}:${last.status}`, () => {
+      const box = $("trStatus");
+      box.classList.add("warn");
+      const line = el("div", "tr-status-line");
+      const p = last.progress || {};
+      line.append(badge(RUN_LABEL[last.status] || last.status, last.status === "failed" ? "bad" : "warn"),
+        el("span", null, `최근 번역 run: 끝난 덩어리 ${p.chunks_done ?? 0}/${p.chunks_total ?? "?"} · 호출 ${p.calls ?? 0}회 · ${last.failure_code || ""}`),
+        el("code", "small", last.run_id));
+      if (last.source === st.detail.translate_source) {
+        const b = el("button", "btn small", "이어 하기");
+        b.type = "button";
+        b.title = "끝난 덩어리는 다시 부르지 않고 남은 덩어리만 번역한다(paper_run resume)";
+        b.addEventListener("click", async () => {
+          b.disabled = true;
+          try { await postJSON(`/api/runs/${encodeURIComponent(last.run_id)}/resume`); poll(); } catch (e) { box.append(el("div", "form-msg bad", e.message)); b.disabled = false; }
+        });
+        line.append(b);
       }
-    } catch { /* 서버가 잠깐 안 되면 다음에 */ }
-    renderStatus(data);
-    if (st.job) st.timer = setTimeout(poll, POLL_MS);
+      box.append(line);
+      if (last.failure_detail) box.append(el("div", "small muted", String(last.failure_detail).slice(0, 300)));
+    });
+    return true;
   }
 
-  async function generate() {
-    const focused = document.activeElement === $("trGenBody");     // 막는 순간 초점이 빠지므로 먼저 본다
-    st.posting = true;
-    syncGen();
-    if ($("trEmptyError")) $("trEmptyError").hidden = true;
-    try {
-      st.job = await postJSON("/api/jobs", { citekey, op: "translate" });   // 바로 뒤 조회가 실패해도 폴링은 이어진다
-      selectTab($("tabTranslate"));
-      await poll();
-    } catch (e) {
-      await poll();                                           // 다른 탭·기기에서 이미 시작했으면 그 작업을 보여 준다
-      if (!st.job) {
-        const box = $("trStatus");
-        if (box.hidden) box.replaceChildren();                // 숨긴 옛 내용은 버리고, 보이는 "이어 하기"는 남긴다
-        box.querySelector(":scope > .form-msg")?.remove();
-        box.append(el("div", "form-msg bad", e.message));
-        box.hidden = false;
-        const err = $("trEmptyError");                        // 휴대폰 상태 줄은 한 줄로 잘리므로 본문에도
-        if (err) { err.textContent = e.message; err.hidden = false; }
-      }
-    }
-    st.posting = false;
-    syncGen();
-    if (focused) (st.job ? $("trEmptyTitle") : $("trGenBody"))?.focus({ preventScroll: true });
-  }
-  $("trGen").addEventListener("click", generate);
+  const flow = genFlow({
+    st, citekey, noun: "번역", p: "tr", box: $("trStatus"), host: $("trDoc"), top: $("trGen"),
+    cost: "덩어리(몇 쪽)마다 AI(기본 Claude, AI 모델 설정에서 바꿈)를 도구 없이 1번 부르고, 점검(숫자·인용·수식·누락·쪽)에 걸리면 오류를 붙여 1번 더 부릅니다. 통과한 결과만 저장합니다. 비용은 끝난 뒤 표시됩니다.",
+    noPdf: "이 논문의 PDF가 없어 번역할 수 없습니다.",
+    hasPdf: (d) => d.pdf_available,
+    isMine: (j) => j.op === "translate" || j.op === "resume",
+    body: { citekey, op: "translate" },
+    resume: {
+      nodes: [el("span", null, "새로 생성하면 처음부터 다시 비용이 듭니다. 끝난 덩어리를 살리려면 상태 줄의 \"이어 하기\"를 누릅니다."),
+        el("span", "phone-only", "\"이어 하기\" 단추는 오른쪽 위 ⋯ 안에 있습니다.")],
+      show: resumable,
+    },
+    last: lastRunLine,
+    jobText,
+    percent: (j) => (j.chunks?.chunks_total ? Math.round((100 * (j.chunks.chunks_done || 0)) / j.chunks.chunks_total) : 0),
+    cancelTitle: "실행 중인 paper_run과 하위 프로세스를 모두 끝낸다(run은 interrupted로 남고 이어 할 수 있다)",
+    onPost: () => selectTab($("tabTranslate")),
+    onEnd: async (done) => {                                   // 통과한 새 run을 연다
+      const fresh = done && done.status === "passed" && done.note_run_id;
+      if (fresh && passedRuns().some((r) => r.run_id === done.note_run_id)) await loadRun(done.note_run_id);
+      else if (!st.runId && st.detail.default_translation) await loadRun(st.detail.default_translation);
+    },
+  });
 
   // ── 시작 ──
   const first = st.detail.default_translation;
   if (first) loadRun(first);
-  else renderEmpty();
+  else flow.renderEmpty();
   $("trGen").hidden = !st.detail.pdf_available;
-  poll();
+  flow.poll();
 }

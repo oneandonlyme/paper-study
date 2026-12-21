@@ -1,7 +1,8 @@
 // 논문 보기 화면: 왼쪽 PDF(PDF.js 부품), 오른쪽 해설 노트(서버가 만든 HTML + KaTeX 수식)와 번역 탭(translate.js),
 // 조교 탭(assistant.js), 마인드맵 탭(mindmap.js), 연관 논문 탭(related.js), 튜터 탭(tutor.js).
 // [사실-p.N] 칩을 누르면 PDF가 N쪽(PDF 물리 쪽)으로 간다. 좁은 화면(900px 이하)은 PDF·노트 중 하나만 보이고 바꾼다(view.js).
-import { getJSON, postJSON, esc, fmtTime } from "./common.js";
+import { getJSON, postJSON, esc, fmtTime, elapsed, RUN_LABEL, STAGE_LABEL } from "./common.js";
+import { el, badge, genFlow } from "./genflow.js";
 import { initTranslate } from "./translate.js";
 import { initAssistant } from "./assistant.js";
 import { initMindmap } from "./mindmap.js";
@@ -165,28 +166,67 @@ function renderNote(data) {
   notePos.ready();                                           // 수식까지 그린 뒤 읽던 자리로(숨은 칸이면 보일 때)
 }
 
-function renderNoNote(detail) {
-  const latest = (detail.runs || [])[0];
-  const why = latest && latest.status !== "passed"
-    ? `<p>최근 실행 <code>${esc(latest.run_id)}</code>: ${esc(latest.status)} · ${esc(latest.check || latest.failure_code || "")}<br><span class="muted small">${esc(latest.failure_detail || "")}</span></p>` : "";
-  $("note").innerHTML = `<div class="no-note">
-    <h2>해설이 아직 없습니다</h2>${why}
-    ${detail.pdf ? `<p><button class="btn primary" type="button" id="genBtn">이 논문 해설 생성</button> <span class="muted small">진행 상태는 목록 화면에서 볼 수 있습니다.</span></p><p class="form-msg" id="genMsg"></p>` : '<p class="muted">papers에 PDF가 없어 citekey로는 만들 수 없습니다. 목록 화면에서 PDF를 올려 만드세요.</p>'}
-  </div>`;
+// 해설 노트를 불러와 그린다. 공용 기록의 점검 통과본이면 내보내기를 켜고 마인드맵에 쓸 run ID를 돌려준다
+async function showRun(runId) {
+  try {
+    const data = await getJSON(`/api/notes/${encodeURIComponent(runId)}`);
+    if (data.run?.citekey !== citekey) throw new Error(`run의 citekey(${data.run?.citekey})가 이 논문과 다릅니다`);
+    renderNote(data);
+    const shared = data.run?.source === "pipeline" && data.run?.status === "passed";
+    if (shared) setupExport(runId);
+    return { pdfUrl: data.pdf_url, mindmapRun: shared ? runId : null };
+  } catch (e) {
+    $("note").innerHTML = `<div class="no-note"><div class="error-box">해설을 불러오지 못했습니다: ${esc(e.message)}</div></div>`;
+    return { pdfUrl: null, mindmapRun: null };
+  }
+}
+
+// 해설이 없을 때: 번역 탭과 같은 생성 단추·상태 줄(genflow.js). 끝나면 onNote(run ID)로 그 자리에서 연다
+function renderNoNote(detail, onNote) {
   $("toc").innerHTML = "";
-  const btn = $("genBtn");
-  if (btn) btn.addEventListener("click", async () => {
-    btn.disabled = true;
-    try {
-      await postJSON("/api/jobs", { citekey });
-      $("genMsg").innerHTML = '작업을 넣었습니다. <a href="/">목록에서 진행 상태 보기</a>';
-      $("genMsg").className = "form-msg ok";
-    } catch (e) {
-      $("genMsg").textContent = e.message;
-      $("genMsg").className = "form-msg bad";
-      btn.disabled = false;
-    }
+  const st = { detail, job: null, timer: null, posting: false, hold: false };
+  // 작업이 없을 때 상태 줄: 통과하지 못한 최근 실행
+  const lastRunLine = (view) => {
+    const r = (st.detail.runs || [])[0];
+    if (!r || r.status === "passed") return false;
+    view(`run:${r.run_id}:${r.status}`, () => {
+      const box = $("exStatus");
+      box.classList.add("warn");
+      const line = el("div", "tr-status-line");
+      line.append(badge(RUN_LABEL[r.status] || r.status, r.status === "failed" ? "bad" : "warn"),
+        el("span", null, `최근 실행 · ${r.check || r.failure_code || r.status}`), el("code", "small", r.run_id));
+      box.append(line);
+      if (r.failure_detail) box.append(el("div", "small muted", String(r.failure_detail).slice(0, 300)));
+    });
+    return true;
+  };
+  const jobText = (j) => {
+    if (j.status === "queued") return `대기 중 · ${fmtTime(j.created)} 접수`;
+    const stage = j.stage ? `${STAGE_LABEL[j.stage] || j.stage}${j.attempt > 1 ? ` (${j.attempt}회차)` : ""}` : "시작 중";
+    return `${stage} · ${elapsed(j.started)} 경과${j.cancel_requested ? " · 취소 중" : ""}`;
+  };
+  const flow = genFlow({
+    st, citekey, noun: "해설", p: "ex", box: $("exStatus"), host: $("note"),
+    cost: "AI(기본 Claude, AI 모델 설정에서 바꿈)를 도구 없이 1번 부르고, 점검에 걸리면 오류를 붙여 1번 더 부릅니다. 통과한 해설은 노트 폴더/에 사본이 생깁니다. 긴 논문은 시간·비용이 더 듭니다.",
+    noPdf: "papers에 PDF가 없어 citekey로는 만들 수 없습니다. 목록 화면에서 PDF를 올려 만드세요.",
+    hasPdf: (d) => d.pdf,
+    isMine: (j) => (j.op || "explain") === "explain",
+    body: { citekey },
+    last: lastRunLine,
+    jobText,
+    cancelTitle: "실행 중인 paper_run과 하위 프로세스를 모두 끝낸다(run은 interrupted로 남는다)",
+    onEnd: async (done) => {
+      if (st.detail.default_run) { await onNote(st.detail.default_run); return; }
+      // run을 만들지 못하고 끝난 실패(입력·설정 오류)는 상태 줄에 남지 않으므로 작업의 사유를 본문에 보인다
+      const err = $("exEmptyError");
+      if (err && done?.status === "failed" && done.message && !(st.detail.runs || []).some((r) => r.run_id === done.run_id)) {
+        err.textContent = done.message;
+        err.hidden = false;
+      }
+    },
   });
+  flow.renderEmpty();
+  flow.poll();
 }
 
 // 좁은 화면의 목차: 절 링크 줄 대신 선택 상자(글자는 textContent로만 넣는다)
@@ -345,23 +385,19 @@ async function main() {
 
   let pdfUrl = detail.pdf ? `/api/pdf?citekey=${encodeURIComponent(citekey)}` : null;
   let mindmapRun = null;                                     // 마인드맵은 공용 기록의 점검 통과 해설만(paper_run mindmap)
+  let mindmap = null;
   if (runId) {
-    try {
-      const data = await getJSON(`/api/notes/${encodeURIComponent(runId)}`);
-      if (data.run?.citekey !== citekey) throw new Error(`run의 citekey(${data.run?.citekey})가 이 논문과 다릅니다`);
-      renderNote(data);
-      if (data.pdf_url) pdfUrl = data.pdf_url;               // 해설이 가리키는 PDF(frontmatter pdf)를 우선한다
-      if (data.run?.source === "pipeline" && data.run?.status === "passed") {
-        setupExport(runId);
-        mindmapRun = runId;
-      }
-    } catch (e) {
-      $("note").innerHTML = `<div class="no-note"><div class="error-box">해설을 불러오지 못했습니다: ${esc(e.message)}</div></div>`;
-    }
+    const shown = await showRun(runId);
+    if (shown.pdfUrl) pdfUrl = shown.pdfUrl;                 // 해설이 가리키는 PDF(frontmatter pdf)를 우선한다
+    mindmapRun = shown.mindmapRun;
   } else {
-    renderNoNote(detail);
+    renderNoNote(detail, async (id) => {                     // 화면에서 만든 해설이 끝났다: 새로고침 없이 연다
+      const shown = await showRun(id);
+      if (!pdfUrl && shown.pdfUrl) loadPdf(pdfUrl = shown.pdfUrl);   // 열 때 PDF가 없었으면(업로드 해설 대기) 지금 연다
+      if (shown.mindmapRun) mindmap.setRun(shown.mindmapRun);
+    });
   }
-  initMindmap({ runId: mindmapRun, canExport: Boolean(mindmapRun), goToPage, citekey });
+  mindmap = initMindmap({ runId: mindmapRun, canExport: Boolean(mindmapRun), goToPage, citekey });
   if (!pdfUrl && detail.pdf_available) pdfUrl = `/api/pdf?citekey=${encodeURIComponent(citekey)}`;
   if (pdfUrl) loadPdf(pdfUrl);
   else $("pdfMsg").textContent = "이 논문의 PDF가 없습니다.";

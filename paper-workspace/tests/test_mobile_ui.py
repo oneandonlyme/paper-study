@@ -1,7 +1,7 @@
 """휴대폰 화면 개선(묶음 A·B)을 헤드리스 Chrome으로 잰다: 읽던 위치 기억, 읽기 설정 시트("Aa"), 지금 절 줄, 번역 보기 방식·문단별 원문,
 조교 입력창, 화면 색 수동 전환, 목록 카드 전체 열기. 실제 paper.html·index.html·app.css·js/*.js를 쓰되 서버는 없다(translate.js는 fetch를 모의 응답으로
 바꾼다). 모두 file:// 로컬 파일이며 바깥 주소를 부르지 않는다. Chrome이 없으면 건너뛴다. 저장소(localStorage)가 비었거나 이전 값(pw.fontSize=1.15,
-pw.trMode=pair)이거나 깨졌거나 막혔을 때도 본다. 번역이 없을 때의 "번역 생성" 단추도 본다. 화면 크기 틀(iframe 여러 개)은 test_layout.run_outer를 쓴다."""
+pw.trMode=pair)이거나 깨졌거나 막혔을 때도 본다. 번역·해설이 없을 때의 생성 단추도 본다. 화면 크기 틀(iframe 여러 개)은 test_layout.run_outer를 쓴다."""
 import json
 import re
 import tempfile
@@ -301,6 +301,86 @@ if (CASE === "main") {
   out.stale = snap(); server.down.paper = false;
   server.detail = {...server.detail, translations: [{run_id: "r1", status: "passed", translation: true, source: "pipeline"}], default_translation: "r1"};
   await until(() => document.querySelector("#trDoc .tr-row") && !$("trGen").disabled); out.done = snap();
+}
+"""
+
+
+# ── 장면 5: 해설 탭의 생성 단추(실제 paper.js·more.js, PDF.js와 작업 실행기는 모의) ──
+EXGEN = r"""
+const $ = (id) => document.getElementById(id);
+const BASE = "__JS__", CASE = "__CASE__", CK = decodeURIComponent(location.pathname.replace(/^\/paper\//, ""));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (f) => { for (let i = 0; i < 120 && !f(); i++) await sleep(50); return f(); };
+const vis = (e) => !!e && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0;
+const phone = matchMedia("(max-width: 760px), (max-width: 900px) and (max-height: 500px)").matches;
+const job = (status, extra = {}) => ({id: "j1", citekey: CK, op: "explain", status, created: "2026-12-01T00:00:00", started: "2026-12-01T00:00:00", stage: "explain", attempt: 1, ...extra});
+const server = {jobs: CASE === "running" ? [job("running")] : [], posts: 0, refuse: false, mindmap: [],
+  detail: {citekey: CK, title: "T", pdf: CASE !== "nopdf", pdf_available: CASE !== "nopdf", runs: [], default_run: CASE === "note" ? "r1" : null,
+    translations: [], default_translation: null, translate_source: "pipeline"}};
+const stopped = (status, run) => { server.jobs = [job(status)]; server.detail.runs = [{run_id: "20261201-000000-ck-explain", status: run, failure_code: "check_failed", failure_detail: "자세한 이유 ".repeat(20)}]; };
+const note = {run: {citekey: CK, source: "pipeline", status: "passed"}, title: "T", frontmatter: {check: "passed"}, stats: {}, warnings: [], preface_html: "",
+  sections: [{id: "sec1", heading: "1. 기본정보", html: "<p>본문</p>"}]};
+const reply = (data, status = 200) => new Response(JSON.stringify(data), {status, headers: {"Content-Type": "application/json"}});
+window.fetch = async (url, opt = {}) => {
+  const u = String(url);
+  if (opt.method === "POST" && u === "/api/jobs") {
+    server.posts++; server.sent = opt.body; await sleep(150);
+    if (server.refuse) return reply({error: "기록 폴더를 쓸 수 없습니다"}, 503);
+    server.jobs = [job("queued")]; return reply(server.jobs[0], 201);
+  }
+  if (opt.method === "POST" && u.includes("/cancel")) { stopped("cancelled", "interrupted"); return reply({}); }
+  if (u === "/api/jobs") return reply({jobs: server.jobs});
+  if (u.startsWith("/api/papers/")) return reply(server.detail);
+  if (u.startsWith("/api/notes/")) return reply(note);
+  if (u.startsWith("/api/mindmap/")) server.mindmap.push(u);
+  return new Promise(() => {});                              // 나머지(조교·튜터·읽음)는 이 시험과 무관
+};
+window.pdfjsViewer = {EventBus: class { on() {} }, PDFLinkService: class { setViewer() {} setDocument() {} }, PDFViewer: class { setDocument() {} }, LinkTarget: {BLANK: 2}};
+window.pdfjsLib = {GlobalWorkerOptions: {}, getDocument: () => ({promise: Promise.resolve({})})};
+await import(BASE + "more.js");
+await import(BASE + "paper.js");
+const btn = () => $("exGenBody");
+const snap = () => {
+  const b = btn(), r = b && b.getBoundingClientRect();
+  const s = {body: vis(b), disabled: b ? b.disabled : null, label: b ? b.textContent : null, h: r ? Math.round(r.height) : null, bottom: r ? Math.round(r.bottom) : null,
+    title: ($("exEmptyTitle") || {}).textContent || null, text: $("note").textContent, status: $("exStatus").hidden ? "" : $("exStatus").textContent,
+    top: Math.round($("noteScroll").getBoundingClientRect().top), width: document.documentElement.scrollWidth, posts: server.posts};
+  if (phone) {
+    $("moreBtn").click();
+    const items = [...$("moreBox").querySelectorAll("button, a, select, label")].filter(vis);
+    s.more = {n: items.length, texts: items.map((e) => e.textContent.trim())};
+    $("moreBtn").click();
+  }
+  return s;
+};
+await until(() => (CASE === "note" ? document.querySelector("#note section") : CASE === "nopdf" ? $("exEmptyTitle") : CASE === "running" ? $("exStatus").textContent : btn() && !btn().disabled));
+await sleep(100);
+out.first = snap();
+if (CASE === "running") {                                     // 다른 탭에 갔다 와도 유지
+  $("tabTranslate").click(); $("tabExplain").click(); await sleep(2300); out.back = snap();
+}
+if (CASE === "nopdf") { btn().click(); await sleep(300); out.clicked = server.posts; }
+if (CASE === "main") {
+  server.refuse = true; btn().click(); await until(() => !$("exEmptyError").hidden && !btn().disabled);
+  out.refused = {error: $("exEmptyError").textContent, ...snap()};
+  server.refuse = false; server.posts = 0;
+  btn().click(); btn().click(); btn().click();                // 빠르게 여러 번
+  await until(() => btn().hidden); out.queued = {sent: server.sent, ...snap()};
+  server.jobs = [job("running")]; await until(() => $("exEmptyTitle").textContent.includes("만드는")); out.running = snap();
+  stopped("failed", "failed"); await until(() => !btn().hidden); out.failed = snap();
+  btn().click(); await until(() => btn().hidden);
+  await until(() => $("exStatus").querySelector("button")); $("exStatus").querySelector("button").click();   // 취소
+  await until(() => !btn().hidden); out.cancelled = snap();
+  btn().click(); await until(() => btn().hidden);
+  server.jobs = [job("failed", {run_id: null, message: "입력 오류: PDF 없음"})];   // run 없이 끝난 실패
+  await until(() => !btn().hidden); await sleep(100); out.norun = {error: $("exEmptyError").textContent, shown: vis($("exEmptyError")), ...snap()};
+  btn().click(); await until(() => btn().hidden);
+  server.jobs = [job("passed", {note_run_id: "r2"})]; server.detail = {...server.detail, default_run: "r2", runs: [{run_id: "r2", status: "passed"}]};
+  await until(() => document.querySelector("#note section"));
+  await sleep(100);
+  out.done = {export: !$("exportBtn").hidden, ...snap()};
+  $("panelExplain").hidden = true; $("panelMindmap").hidden = false; await sleep(100);
+  out.mindmap = server.mindmap;
 }
 """
 
@@ -608,6 +688,92 @@ class TranslateButtonTests(unittest.TestCase):
             self.assertIn("PDF가 없어", s["text"])
             self.assertFalse(s["top"])
             self.assertLessEqual(s["width"], w)
+
+
+@unittest.skipUnless(find_chrome(), "Chrome 없음")
+class ExplainButtonTests(unittest.TestCase):
+    """해설 탭의 생성 단추는 번역 탭과 같게 동작한다(genflow.js 공용)."""
+
+    @classmethod
+    def setUpClass(cls):
+        chrome = find_chrome()
+        cls.res = {c: run_page(chrome, "paper.html", EXGEN.replace("__CASE__", c)) for c in ("main", "running", "note", "nopdf")}
+
+    def each(self, case):
+        self.assertEqual(sorted(self.res[case]), sorted(f"{w}x{h}" for w, h in SIZES_M))
+        for key, r in self.res[case].items():
+            self.assertNotIn("error", r, f"{key}: {r.get('error')}")
+        for key, r in self.res[case].items():
+            w, h = r["vp"]
+            yield key, r, w, h, is_phone(w, h)
+
+    def check_layout(self, s, w, h, phone, where):
+        self.assertLessEqual(s["width"], w, where)
+        if phone and h > w:
+            self.assertLessEqual(s["top"], h * 0.2, (where, "위 고정 영역"))
+
+    def assert_button(self, s, w, h, phone, where):
+        self.assertEqual((s["body"], s["disabled"], s["label"], s["title"]), (True, False, "해설 생성", "해설이 아직 없습니다"), (where, s))
+        self.assertIn("AI(기본 Claude", s["text"], where)
+        self.check_layout(s, w, h, phone, where)
+        if phone:
+            self.assertGreaterEqual(s["h"], 44, where)
+            if h > w:
+                self.assertLessEqual(s["bottom"], h, (where, "첫 화면에 단추"))
+            self.assertFalse([t for t in s["more"]["texts"] if "생성" in t], (where, "⋯에는 생성 단추가 없다"))
+            self.assertGreater(s["more"]["n"], 0, where)
+
+    def assert_busy(self, s, w, h, phone, title, where):
+        self.assertEqual((s["body"], s["title"]), (False, title), (where, s))
+        self.assertTrue(s["status"].startswith(("실행 중", "대기")), (where, s["status"]))
+        self.check_layout(s, w, h, phone, where)
+        if phone:
+            self.assertIn("취소", s["more"]["texts"], where)
+
+    def test_no_explanation_queue_run_and_repeated_presses(self):
+        for key, r, w, h, phone in self.each("main"):
+            self.assert_button(r["first"], w, h, phone, key)
+            self.assertEqual(r["first"]["status"], "", key)
+            self.assertEqual(r["queued"]["posts"], 1, key)
+            self.assertEqual(json.loads(r["queued"]["sent"])["citekey"] is not None, True, key)
+            self.assertNotIn("op", json.loads(r["queued"]["sent"]), key)               # 해설 요청은 지금까지와 같다
+            self.assert_busy(r["queued"], w, h, phone, "해설이 대기 중입니다", key)
+            self.assert_busy(r["running"], w, h, phone, "해설을 만드는 중입니다", key)
+            self.assertIn("해설 생성·점검", r["running"]["status"], key)
+
+    def test_button_returns_after_refusal_failure_and_cancel(self):
+        for key, r, w, h, phone in self.each("main"):
+            self.assertEqual((r["refused"]["error"], r["refused"]["body"], r["refused"]["disabled"]), ("기록 폴더를 쓸 수 없습니다", True, False), key)
+            for state, badge in (("failed", "실패"), ("cancelled", "중단")):
+                self.assert_button(r[state], w, h, phone, (key, state))
+                self.assertIn(badge, r[state]["status"], (key, state))
+                self.assertIn("check_failed", r[state]["status"], (key, state))
+
+    def test_failure_without_a_run_shows_the_reason(self):
+        for key, r, w, h, phone in self.each("main"):
+            s = r["norun"]
+            self.assertEqual((s["shown"], s["error"], s["body"], s["disabled"]), (True, "입력 오류: PDF 없음", True, False), (key, s))
+            self.assertLessEqual(s["width"], w, key)
+
+    def test_finished_explanation_shows_without_reload(self):
+        for key, r, w, h, phone in self.each("main"):
+            d = r["done"]
+            self.assertEqual((d["title"], d["body"], d["status"], d["export"]), (None, False, "", True), (key, d))
+            self.assertIn("본문", d["text"], key)
+            self.assertEqual(r["mindmap"], ["/api/mindmap/r2"], key)                     # 마인드맵도 새 해설을 쓴다
+
+    def test_opened_while_running_existing_note_and_without_pdf(self):
+        for key, r, w, h, phone in self.each("running"):                                # 실행 중 새로고침
+            self.assert_busy(r["first"], w, h, phone, "해설을 만드는 중입니다", key)
+            self.assert_busy(r["back"], w, h, phone, "해설을 만드는 중입니다", (key, "탭을 갔다 옴"))
+        for key, r, w, h, phone in self.each("note"):
+            s = r["first"]
+            self.assertEqual((s["title"], s["body"], s["status"]), (None, False, ""), (key, s))
+        for key, r, w, h, phone in self.each("nopdf"):
+            s = r["first"]
+            self.assertEqual((s["body"], s["disabled"], r["clicked"]), (True, True, 0), (key, s))
+            self.assertIn("PDF가 없어", s["text"], key)
+            self.assertLessEqual(s["width"], w, key)
 
 
 if __name__ == "__main__":

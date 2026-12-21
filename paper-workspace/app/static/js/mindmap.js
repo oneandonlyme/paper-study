@@ -455,4 +455,5 @@ export function initMindmap({ runId, canExport, goToPage, citekey }) {
   new MutationObserver(onShow).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
   new ResizeObserver(() => { if (!panel.hidden && loaded) mm.resize(); }).observe($("mmView"));
   onShow();
+  return { setRun(id) { runId = id; canExport = true; loaded = false; onShow(); } };   // 화면에서 해설을 만든 뒤
 }

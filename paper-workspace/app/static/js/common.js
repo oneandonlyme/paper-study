@@ -63,7 +63,7 @@ export function jobBadge(status) {
   return `<span class="badge ${JOB_CLASS[status] || ""}">${dot}${esc(JOB_LABEL[status] || status)}</span>`;
 }
 
-const RUN_LABEL = { passed: "통과", failed: "실패", interrupted: "중단", running: "실행 중", created: "생성됨" };
+export const RUN_LABEL = { passed: "통과", failed: "실패", interrupted: "중단", running: "실행 중", created: "생성됨" };
 
 // 해설 run 상태 배지(목록·보기 화면 공통)
 export function runBadge(latest) {
