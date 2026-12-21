@@ -587,7 +587,7 @@ class NoticeTests(unittest.TestCase):
 class FingerprintTests(unittest.TestCase):
     def test_certutil_is_called_by_absolute_path(self):
         cmd = '"%SystemRoot%\\System32\\certutil.exe" -hashfile "'
-        for name in ("README.md", "설치안내.html", "install-guide.html"):
+        for name in ("설치안내.html", "install-guide.html"):
             t = (paths.REPO / name).read_text("utf-8").replace("&quot;", '"')
             self.assertIn(cmd, t, name)
             self.assertIsNone(re.search(r"(?<![\\\w.])certutil(?:\.exe)? -hashfile", t.replace(cmd, "")), name)   # 이름만으로 부르는 곳이 없다

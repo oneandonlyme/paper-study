@@ -47,6 +47,15 @@
 
 출처와 무결성 값은 `vendor/VERSIONS.json`, 받는 방법은 `paper-workspace/tools/fetch_vendor.sh`(npm의 공식 패키지, SHA-512 확인).
 
+## 설명 문서의 화면 자료 (`docs/media/`)
+
+`demo.gif`·`reader.png`·`mobile.png`에는 아래 논문의 내용이 보인다. 그 논문 부분은 AGPL-3.0이 아니라 **CC BY 4.0**을 따른다.
+
+- 저작자: Daiki Chiba, Hiroki Nakano, Takashi Koide
+- 저작물: "ClaimMirage: When Self-Claims in Domain Names Change LLM Threat Judgments", arXiv:2609.29130v1. https://arxiv.org/abs/2609.29130
+- 라이선스: CC BY 4.0. https://creativecommons.org/licenses/by/4.0/ (초록 페이지의 표시를 2026.12.21. 확인)
+- 바꾼 것: 프로그램 화면에 일부만 보이게 화면을 갈무리했고, AI(Claude)가 만든 한국어 번역·해설을 함께 보이며, GIF에는 누르는 곳 표시(화살표·원)를 덧그렸다. 저자가 확인하거나 보증한 것이 아니다.
+
 ## 함께 줄 때 알아 둘 것
 
 - **PyMuPDF(AGPL-3.0)**: 이 프로그램도 AGPL-3.0이라 조건이 같다. 고친 판을 네트워크로 다른 사람이 쓰게 하면(예: `--lan`으로 다른 사람에게 열기) 그 사람에게 고친 소스를 받을 길을 알려야 한다(AGPL 13조).

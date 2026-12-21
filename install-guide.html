@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>논문 작업공간 설치안내 (Windows)</title>
+<title>논문 작업공간 설치안내 (Windows 참고용)</title>
 <style>
   :root { --ink: #1c2430; --sub: #52606f; --line: #d5dce4; --soft: #f4f6f9; --warn: #8a3b00; --warnbg: #fff4e8; --go: #0b5cad; }
   * { box-sizing: border-box; }
@@ -34,13 +34,13 @@
 </head>
 <body>
 <main>
-<p class="sub">Windows 10·11용 · 처음 설치하는 분을 위한 안내</p>
+<p class="sub">처음 설치하는 분을 위한 안내 · Windows 참고용</p>
 <h1>논문 작업공간 설치안내</h1>
-<p class="sub">이 안내는 Windows용이며 2026.12.14.부터 관리하지 않습니다(관리하는 환경은 macOS만, 루트 README 참고).</p>
+<p class="sub">지원 환경은 macOS(Apple 칩)입니다. 이 문서는 Windows에 설치하는 순서를 적은 참고 자료이고, macOS 설치는 <code>README.md</code>를 봅니다.</p>
 <p>논문 PDF를 올리면 <b>내 컴퓨터에서, 내 Claude 계정으로</b> 한국어 해설·번역·질문 답을 만들어 주는 프로그램입니다.</p>
 
 <div class="box warn">
-  <p><b>먼저 알아 두세요.</b> Linux에서 GitHub Actions 자동 시험(가짜 AI)을 통과했습니다. Windows는 2026.12.14.부터 시험·관리하지 않습니다. 실제 Claude·Codex 호출과 설치 파일 실행은 각자 컴퓨터에서 처음 확인됩니다. 중간에 막힐 수 있고, 막히면 <a href="#stuck">막혔을 때</a>를 봅니다. 개인 프로젝트라 질문·기능 요청에 답하지 않습니다. 보안 결함은 <code>SECURITY.md</code>를 봅니다. 실패해도 컴퓨터의 다른 프로그램이나 설정은 바꾸지 않고, 다시 실행해도 내 자료를 지우지 않습니다.</p>
+  <p><b>먼저 알아 두세요.</b> GitHub Actions 자동 시험(가짜 AI)은 Linux에서 돕니다. 이 문서의 Windows 설치 순서, 실제 Claude·Codex 호출과 설치 파일 실행은 각자 컴퓨터에서 처음 확인됩니다. 중간에 막힐 수 있고, 막히면 <a href="#stuck">막혔을 때</a>를 봅니다. 보안 결함은 <code>SECURITY.md</code>를 봅니다. 실패해도 컴퓨터의 다른 프로그램이나 설정은 바꾸지 않고, 다시 실행해도 내 자료를 지우지 않습니다.</p>
 </div>
 
 <div class="box warn">
@@ -165,7 +165,7 @@
   <tr><td>포트 8765을(를) 열 수 없습니다</td><td>이미 켜 둔 검은 창이 있는지 봅니다. 있으면 그 창을 씁니다.</td></tr>
 </table>
 <div class="box">
-  <p><b>그래도 안 되면</b> <code>paper-study</code> 폴더의 <b><code>support-log.txt</code></b> 파일을 메모장으로 열어 어느 단계에서 멈췄는지 봅니다. 개인 프로젝트라 질문·기능 요청에 답하지 않습니다.</p>
+  <p><b>그래도 안 되면</b> <code>paper-study</code> 폴더의 <b><code>support-log.txt</code></b> 파일을 메모장으로 열어 어느 단계에서 멈췄는지 봅니다.</p>
   <p class="sub">이 파일에는 시각, 단계 이름, 정해 둔 오류 코드, Windows·Python·이 프로그램·Claude Code·Codex의 판 번호, 종료 코드, 부품 이름과 판만 들어갑니다. 화면에 나온 오류 원문, 폴더·파일 이름, 주소, 논문 내용, 내가 쓴 글은 적지 않습니다. 어디로도 자동 전송되지 않습니다.</p>
 </div>
 
@@ -179,7 +179,7 @@
 
 <h2 id="more">12. 더 쓰기 (선택)</h2>
 <ul>
-  <li><b>설정</b>: <code>library\config</code> 폴더의 파일을 메모장으로 고칩니다(내 연구 주제 <code>research.md</code>, 조교 <code>assistants.yaml</code>, 모델 <code>settings.yaml</code>). 자세한 것은 <code>README.md</code>.</li>
+  <li><b>설정</b>: <code>library\config</code> 폴더의 파일을 메모장으로 고칩니다(내 연구 주제 <code>research.md</code>, 조교 <code>assistants.yaml</code>, 모델 <code>settings.yaml</code>). 자세한 것은 <code>docs/manual.md</code>의 "설정 바꾸기".</li>
   <li><b>Codex</b>: 공식 안내 <a href="https://learn.chatgpt.com/docs/codex/cli">https://learn.chatgpt.com/docs/codex/cli</a> 대로 설치하고 로그인합니다.</li>
   <li><b>검증 노트</b>(Codex 필요): 논문을 <code>library\papers\별명.pdf</code>로 넣고, 폴더 주소 칸에 <code>cmd</code>를 입력해 연 창에서 <code>paper-run.bat read 별명</code>을 실행합니다. 수십 분 걸릴 수 있습니다. Codex가 정해진 방법이 아닌 명령을 쓰면 결과를 쓰지 않고 "독립성" 오류로 멈춥니다(다시 해 볼 수 있습니다).</li>
   <li><b>Claude Code 스킬</b>: 같은 창에서 <code>install.bat --with-skills</code>. 내 사용자 폴더의 Claude Code 스킬 폴더에 새 폴더 3개를 만듭니다.</li>
