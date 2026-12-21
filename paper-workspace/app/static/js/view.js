@@ -1,12 +1,15 @@
 // 좁은 화면·읽기 편의. DOM은 이미 있는 요소의 속성만 바꾼다(새 HTML을 만들지 않는다).
 //  - initPaneSwitch: 900px 이하에서 PDF와 노트 중 하나만 보이고 'PDF | 노트'로 바꾼다. 칩·번역 문단·마인드맵 사실 잎이 PDF 쪽으로
 //    보낼 때(jump) PDF로 바꾸고, "← 노트로"를 누르면 노트로 돌아와 누른 요소로 초점·위치를 되돌린다. 넓은 화면은 아무것도 하지 않는다.
-//  - initFontSize: 본문 글자 크기(작게·보통·크게)를 html[data-fs]에 두고 이 브라우저(localStorage)에 기억한다. 저장소가 막혀도 동작한다.
+//  - initFontSize·initLineHeight: 본문 글자 크기(작게·보통·크게)·줄 간격(좁게·보통·넓게)을 html[data-fs]·[data-lh]에 두고 이 브라우저(localStorage)에 기억한다. 저장소가 막혀도 동작한다.
 //  - pinchZoom: PDF 칸 안의 두 손가락 확대·축소(페이지 전체 확대 대신 PDF 배율만 바꾼다).
 
 export const NARROW_QUERY = "(max-width: 900px)";          // app.css 좁은 화면 경계와 같다
+export const PHONE_QUERY = "(max-width: 760px), (max-width: 900px) and (max-height: 500px)";   // app.css 휴대폰 막대 경계(js/more.js)와 같다
 const FS_KEY = "pw.fontSize";
 const FS_VALUES = ["s", "m", "l"];
+const LH_KEY = "pw.lineHeight";
+const LH_VALUES = ["t", "n", "w"];
 
 export function initPaneSwitch({ split, switcher, back, notePane, mq = matchMedia(NARROW_QUERY) }) {
   let lastTarget = null;                                    // 노트 칸에서 마지막으로 누른 요소(Safari는 누른 단추에 초점을 주지 않는다)
@@ -54,23 +57,48 @@ export function initPaneSwitch({ split, switcher, back, notePane, mq = matchMedi
   };
 }
 
-export function initFontSize(group, root = document.documentElement) {
+// 단계 고르기 공통: html[data-<attr>]에 값을 두고 이 브라우저(localStorage)에 기억한다. groups의 모든 묶음(위 막대·⋯ 상자·읽기 설정 시트)이
+// 같은 값을 보이고 누르면 함께 바뀐다. 저장소가 막혀도, 저장된 값이 엉뚱해도(알 수 없는 값) 기본값으로 동작한다.
+function initChoice(groups, { key, attr, values, def, root }) {
   const apply = (v) => {
-    root.dataset.fs = v;
-    group.querySelectorAll("button[data-fs]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.fs === v)));
+    root.dataset[attr] = v;
+    groups.forEach((g) => g.querySelectorAll(`button[data-${attr}]`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset[attr] === v))));
   };
-  let v = "m";
+  let v = def;
   try {
-    const saved = localStorage.getItem(FS_KEY);
-    if (FS_VALUES.includes(saved)) v = saved;
-  } catch { /* 저장소를 못 쓰면 보통 */ }
+    const saved = localStorage.getItem(key);
+    if (values.includes(saved)) v = saved;
+  } catch { /* 저장소를 못 쓰면 기본값 */ }
   apply(v);
-  group.addEventListener("click", (e) => {
-    const b = e.target.closest("button[data-fs]");
-    if (!b || !FS_VALUES.includes(b.dataset.fs)) return;
-    apply(b.dataset.fs);
-    try { localStorage.setItem(FS_KEY, b.dataset.fs); } catch { /* 이번 화면에만 적용 */ }
-  });
+  groups.forEach((g) => g.addEventListener("click", (e) => {
+    const b = e.target.closest(`button[data-${attr}]`);
+    if (!b || !values.includes(b.dataset[attr])) return;
+    apply(b.dataset[attr]);
+    try { localStorage.setItem(key, b.dataset[attr]); } catch { /* 이번 화면에만 적용 */ }
+  }));
+}
+
+// also: 같은 값을 보이는 다른 단추 묶음(휴대폰의 읽기 설정 시트)
+export function initFontSize(group, root = document.documentElement, also = []) {
+  initChoice([group, ...also], { key: FS_KEY, attr: "fs", values: FS_VALUES, def: "m", root });
+}
+
+// 본문 줄 간격(좁게 t·보통 n·넓게 w). app.css는 html[data-lh]로 --read-lh를 바꾼다. 기본(보통)은 지금과 같은 1.75
+export function initLineHeight(groups, root = document.documentElement) {
+  initChoice(groups, { key: LH_KEY, attr: "lh", values: LH_VALUES, def: "n", root });
+}
+
+// 휴대폰(폭 760px 이하)의 입력창: 한 줄(css min-height)로 시작해 입력에 따라 늘고 넉 줄(css max-height)을 넘으면 안에서 스크롤한다.
+// 돌려주는 fit()은 입력·값을 비운 뒤에 부른다. 넓은 화면에서는 인라인 높이를 비워 rows·css 높이 그대로 둔다
+export function autoGrow(q, mq = matchMedia("(max-width: 760px)")) {
+  const fit = () => {
+    q.style.height = "";
+    if (!mq.matches || !q.value) return;                      // 비었으면 css의 한 줄 높이(자리 표시 글이 여러 줄로 접혀도 늘리지 않는다)
+    q.style.height = "0px";                                   // 비워 둔 높이에서 내용 높이를 잰다(min-height가 한 줄을 지킨다)
+    q.style.height = `${q.scrollHeight + 2}px`;
+  };
+  mq.addEventListener("change", fit);
+  return fit;
 }
 
 // viewer: PDF.js PDFViewer(currentScale을 읽고 쓰는 객체)를 돌려주는 함수. 아직 PDF가 준비되지 않았으면 null을 돌려준다

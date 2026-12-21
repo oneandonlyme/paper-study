@@ -416,6 +416,35 @@ class SecretTests(Base):
                 self.assertNotIn(b"SECRET", r.data)
 
 
+class DataPlacesNotServedTest(unittest.TestCase):
+    """#72: 옮긴 자리(library/records·results·web/lan, 저장소 맨 위 dev)의 파일을 정적 경로·PDF 경로로 꺼낼 수 없다(9장 5).
+    저장소 기준 상대 경로(../../../library/…)와 시험 자료 폴더의 절대 경로, 글자를 감춘 꼴을 모두 본다."""
+
+    def test_library_and_dev_files_are_not_served(self):
+        env = helpers.Env()
+        self.addCleanup(env.cleanup)
+        rid = f"20261120-100000-{CK}"
+        files = {"library/records/registry.json": env.records / "registry.json",
+                 f"library/results/runs/{rid}/{CK}.md": env.out / rid / f"{CK}.md",
+                 "library/web/lan/secret.json": env.data / "lan" / "secret.json",
+                 "dev/review/20261214-x/evidence.txt": env.root / "dev" / "review" / "20261214-x" / "evidence.txt"}
+        for f in files.values():
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("SECRET-PLACE", encoding="utf-8")
+        c = create_app(env.settings()).test_client()
+        with c.get("/static/index.html", base_url=BASE) as r:
+            self.assertEqual(r.status_code, 200)                                              # 정적 경로 자체는 돈다
+        for rel, f in files.items():
+            enc = rel.replace("/", "%2F")
+            for path in (f"/static/../../../{rel}", f"/static/..%2F..%2F..%2F{enc}", f"/static/%2e%2e/%2e%2e/%2e%2e/{rel}",
+                         f"/static/{f}", f"/static/{str(f).replace('/', '%2F')}", f"/{rel}", f"/{rel.split('/', 1)[1]}",
+                         f"/api/pdf?citekey=../../{rel}", f"/api/pdf?citekey={f.with_suffix('')}"):
+                with self.subTest(path=path):
+                    r = c.get(path, base_url=BASE)
+                    self.assertIn(r.status_code, (400, 404, 405, 308))
+                    self.assertNotIn(b"SECRET", r.data)
+
+
 class CallTests(Base):
     def test_reservation_one_at_a_time_cancel_reaps_and_restores_text(self):
         self.to_explain()

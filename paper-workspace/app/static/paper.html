@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/static/vendor/pdfjs/web/pdf_viewer.css">
 <link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
 <link rel="stylesheet" href="/static/css/app.css">
+<script src="/static/js/theme.js"></script>
 </head>
 <body class="page-paper">
 <header class="topbar paper-top">
@@ -23,6 +24,7 @@
     <button type="button" data-fs="m" aria-pressed="true" aria-label="글자 보통" title="본문 글자 보통">가</button>
     <button type="button" data-fs="l" aria-pressed="false" aria-label="글자 크게" title="본문 글자 크게">가</button>
   </div>
+  <button class="btn small ghost" type="button" data-theme-cycle data-more>화면 자동</button>
   <button class="btn small" type="button" id="readBtn" data-more aria-pressed="false" hidden>읽음으로 표시</button>
   <span class="small muted read-hint" id="readHint" data-more role="status" hidden></span>
   <select class="input" id="runSelect" data-more title="해설 run" hidden></select>
@@ -72,6 +74,7 @@
         <select class="input toc-select" id="tocSelect" aria-label="절로 가기" hidden></select>
         <label class="switch"><input type="checkbox" id="sentToggle" checked> 해석·배경 문장 구분</label>
       </div>
+      <button class="sec-bar" type="button" id="secBar" aria-haspopup="dialog" aria-expanded="false" aria-label="절 목록 열기" hidden><span class="sec-k">지금 절</span><span class="sec-name" id="secName">맨 위</span></button>
       <div class="note-scroll" id="noteScroll">
         <article class="note show-sentences" id="note"></article>
       </div>
@@ -106,6 +109,7 @@
       </div>
       <form class="as-form" id="asForm">
         <textarea class="input" id="asQ" rows="3" maxlength="2000" placeholder="이 논문에 대해 묻기 (⌘/Ctrl+Enter로 보내기)" aria-label="질문"></textarea>
+        <div class="small muted as-cost" id="asCost">묻기 1회 = 모델 호출 1회 · 비용이 듭니다</div>
         <div class="as-form-row">
           <span class="small muted" id="asCount">0/2000</span>
           <span class="as-status small" id="asStatus" role="status" aria-live="polite"></span>
@@ -210,7 +214,31 @@
         </div>
       </form>
     </div>
+    <button class="aa-btn" type="button" id="aaBtn" aria-haspopup="dialog" aria-expanded="false" aria-label="읽기 설정(글자 크기·줄 간격)">Aa</button>
   </section>
+</div>
+
+<div class="sheet-wrap" id="sheet" hidden>
+  <div class="sheet-back" data-sheet-close></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1">
+    <div class="sheet-head"><strong id="sheetTitle">읽기 설정</strong><button class="btn small ghost" type="button" data-sheet-close>닫기</button></div>
+    <div class="sheet-body" id="sheetAa">
+      <div class="sheet-row"><span class="sheet-k">글자 크기</span>
+        <div class="seg" id="aaFs" role="group" aria-label="본문 글자 크기">
+          <button type="button" data-fs="s" aria-pressed="false">작게</button><button type="button" data-fs="m" aria-pressed="true">보통</button><button type="button" data-fs="l" aria-pressed="false">크게</button>
+        </div></div>
+      <div class="sheet-row"><span class="sheet-k">줄 간격</span>
+        <div class="seg" id="aaLh" role="group" aria-label="본문 줄 간격">
+          <button type="button" data-lh="t" aria-pressed="false">좁게</button><button type="button" data-lh="n" aria-pressed="true">보통</button><button type="button" data-lh="w" aria-pressed="false">넓게</button>
+        </div></div>
+      <div class="sheet-row" id="aaModeRow" hidden><span class="sheet-k">번역 보기</span>
+        <div class="seg" id="aaMode" role="group" aria-label="번역 보기 방식">
+          <button type="button" data-mode="ko" aria-pressed="false">번역만</button><button type="button" data-mode="pair" aria-pressed="false">원문·번역 나란히</button>
+        </div></div>
+      <div class="sheet-row"><span class="sheet-k">화면 색</span><button class="btn" type="button" data-theme-cycle>화면 자동</button></div>
+    </div>
+    <div class="sheet-body sheet-toc" id="sheetToc" hidden></div>
+  </div>
 </div>
 
 <script type="module" src="/static/vendor/pdfjs/build/pdf.min.mjs"></script>

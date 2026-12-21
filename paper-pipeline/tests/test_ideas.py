@@ -309,6 +309,18 @@ class IdeasRunTests(unittest.TestCase):
             code, out = self.run_ideas(self.req2())
         self.assertEqual(out["main_model"], "claude-opus-5-5")             # 사용량이 없으면 models 첫 칸
 
+    def test_fix1_auto_selected_explain_run_missing_is_warned(self):
+        """#72 3-3 수정 1회차 F3: 자동 선택한 통과 해설 run의 결과가 없으면 아이디어는 만들되 그 이유를 경고로 남긴다."""
+        rid = "20261125-201427-toy2026a-explain"
+        (self.runs / rid).mkdir()
+        (self.runs / rid / "state.json").write_text(json.dumps({
+            "run_id": rid, "command": "explain", "citekey": "toy2026a", "status": "passed", "out_dir": str(self.tmp / "out" / rid),
+            "output_files": [{"label": "해설 노트", "path": str(self.tmp / "out" / rid / "toy2026a-explain.md"), "sha256": "0" * 64}]}), "utf-8")
+        with mock.patch.object(pr, "call_claude_bounded", return_value=claude_meta(GOOD)):
+            code, out = self.run_ideas(self.req2())
+        self.assertEqual((code, out["status"]), (0, "generated"), out)
+        self.assertTrue(any(w.startswith("P1: 해설 run을 쓰지 못해") and rid in w for w in out["context"]["warnings"]), out["context"]["warnings"])
+
     def test_unknown_work_in_answer_fails_check_not_call(self):
         bad = GOOD.replace("시사한다 [해석]", "W9999999 연구도 시사한다 [해석]", 1)
         with mock.patch.object(pr, "call_claude_bounded", return_value=claude_meta(bad)):

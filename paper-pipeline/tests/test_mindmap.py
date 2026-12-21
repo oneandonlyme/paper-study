@@ -405,6 +405,54 @@ class MindmapCliTest(TreeBase):
         self.assertTrue(Path(r["path"]).is_file())
 
 
+class MovedResultsTest(RunBase):
+    """#72 3-3: 옛 결과 폴더에서 통과한 explain run을 지금 결과 폴더(library/results/runs)로 옮긴 뒤에도 내보내기·마인드맵이 통과 노트로 알아본다
+    (기록의 옛 절대 경로를 run 폴더 기준으로 읽는다). 내용이 다르면 여전히 '해시' 사유로 거절한다."""
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(pr, "MINDMAP_EXPORT_LOG", self.log.parent / "mindmap-export.jsonl")
+        p.start()
+        self.addCleanup(p.stop)
+        self.old = Path(self.tmp.name) / "Outputs" / "paper-pipeline" / "claude" / "runs"
+        self.fake.outputs = [GOOD]
+        with mock.patch.object(pr, "OUT_RUNS", self.old):
+            _, out = self.main("explain", CK, "--no-export")
+        self.rid = out["run_id"]
+        self.assertEqual(self.state(self.rid)["output_files"][0]["path"], str(self.old / self.rid / f"{CK}-explain.md"))
+        self.out.mkdir(parents=True)
+        (self.old / self.rid).rename(self.out / self.rid)
+
+    def test_export_mindmap_and_tree_pass_after_move(self):
+        code, res = self.main("export", self.rid)
+        self.assertEqual((code, res["action"]), (0, "exported"), res)
+        fm, _ = pr.read_note(Path(res["path"]))
+        self.assertEqual(fm["source"], f"results/runs/{self.rid}/{CK}-explain.md")       # 새 자리(자료 폴더 기준)
+        code, canvas = self.main("mindmap-export", self.rid)
+        self.assertEqual((code, canvas["action"]), (0, "exported"), canvas)
+        self.assertEqual(self.main("mindmap", self.rid)[1]["run_id"], self.rid)
+        self.assertFalse(self.old.joinpath(self.rid).exists())
+
+    def test_tampered_moved_note_refused_for_hash(self):
+        note = self.out / self.rid / f"{CK}-explain.md"
+        note.write_text(note.read_text("utf-8").replace("Toy Paper다", "Toy Paper이다"), encoding="utf-8")
+        for cmd in ("export", "mindmap-export"):
+            with self.subTest(cmd=cmd):
+                code, res = self.main(cmd, self.rid)
+                self.assertEqual((code, res["action"]), (2, "refused"))
+                self.assertIn("해시", res["error"])
+        self.assertEqual(list(self.vault.iterdir()), [])
+
+    def test_unresolvable_out_dir_refused(self):
+        """수정 1회차 F1: 기록 out_dir가 run 폴더가 아니면(옛 공용 폴더) 기록 경로로 돌아가지 않고 위치 사유로 거절한다."""
+        sf = self.runs / self.rid / "state.json"
+        sf.write_text(json.dumps(self.state(self.rid) | {"out_dir": str(self.old)}), encoding="utf-8")
+        code, res = self.main("export", self.rid)
+        self.assertEqual((code, res["action"]), (2, "refused"))
+        self.assertIn("바로 아래가 아니다", res["error"])
+        self.assertEqual(list(self.vault.iterdir()), [])
+
+
 if __name__ == "__main__":
     import unittest
     unittest.main()

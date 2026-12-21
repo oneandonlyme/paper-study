@@ -79,7 +79,7 @@ import yaml
 
 import extract_pdf
 from check_quotes import load_pages
-from common import LIBRARY, NOTES, PAPERS, RECORDS, SETTINGS, config_file, paper_os, read_note
+from common import LIBRARY, NOTES, PAPERS, RECORDS, RESULTS, SETTINGS, config_file, paper_os, read_note, result_path
 from pass1_pages import select as pass1_select
 import weekly_tutor
 
@@ -362,11 +362,16 @@ def run_summaries(ck):
         if st.get("citekey") != ck:
             continue
         res = st.get("result") or {}
-        note = res.get("note")
+        note, report = res.get("note"), res.get("report")
+        try:                                   # 결과 폴더를 옮겨도 지금 결과 폴더에서 찾는다(링크·해석 못 하는 기록은 쓰지 않음). 시험용 root는 기록 그대로
+            if P.root == ROOT:
+                note, report = (str(result_path(st, RESULTS, x)) if x and isinstance(x, str) else x for x in (note, report))
+        except ValueError:
+            note = report = None
         out.append({"run_id": st.get("run_id", d.name), "command": st.get("command"), "status": st.get("status"),
                     "failure": (st.get("failure") or {}).get("code"), "failure_detail": (st.get("failure") or {}).get("detail"),
                     "pipeline": res.get("pipeline"), "note": note if note and Path(note).is_file() else None,
-                    "report": res.get("report"), "note_sha256": res.get("note_sha256"), "updated": st.get("updated"),
+                    "report": report if report and Path(report).is_file() else None, "note_sha256": res.get("note_sha256"), "updated": st.get("updated"),
                     "dir": str(d), "user_sample": res.get("user_sample") or [], "user_queue": res.get("user_queue") or []})
     return out
 

@@ -7,7 +7,9 @@ import { initAssistant } from "./assistant.js";
 import { initMindmap } from "./mindmap.js";
 import { initRelated } from "./related.js";
 import { initTutor, initCover } from "./tutor.js";
-import { initPaneSwitch, initFontSize, pinchZoom } from "./view.js";
+import { initPaneSwitch, initFontSize, initLineHeight, pinchZoom } from "./view.js";
+import { trackPos } from "./pos.js";
+import { initReader, SECTION_SEL } from "./reader.js";
 
 const $ = (id) => document.getElementById(id);
 const { pdfjsLib, pdfjsViewer } = globalThis;
@@ -22,7 +24,10 @@ let hashJump = false;                                        // 주소의 #page=
 const hashPage = Number((location.hash.match(/page=(\d+)/) || [])[1]);
 if (hashPage > 0) { pendingPage = hashPage; hashJump = true; }
 const pane = initPaneSwitch({ split: $("split"), switcher: $("viewSwitch"), back: $("backToNote"), notePane: document.querySelector(".note-pane") });
-initFontSize($("fontSize"));
+initFontSize($("fontSize"), document.documentElement, [$("aaFs")]);   // 위 막대(⋯ 안)와 읽기 설정 시트가 같은 값을 보인다
+initLineHeight([$("aaLh")]);
+const reader = initReader();
+const notePos = trackPos({ citekey, kind: "note", scroller: $("noteScroll"), sel: SECTION_SEL, idOf: (el) => el.id });
 pinchZoom($("pdfScroll"), () => (pdfReady ? viewer : null));
 
 // ── PDF ──
@@ -127,6 +132,8 @@ function metaBadges(data) {
 }
 
 function renderNote(data) {
+  const fm = data.frontmatter || {};
+  const passed = fm.check === "passed";
   const sections = data.sections.map((sec) => {
     if (sec.memo) {
       return `<section id="${sec.id}"><h2>${esc(sec.heading)}</h2>
@@ -137,6 +144,8 @@ function renderNote(data) {
   $("note").innerHTML = `
     <div class="note-head">
       <h1>${esc(data.title || citekey)}</h1>
+      <button type="button" class="note-info-btn${passed ? "" : " bad"}" aria-expanded="false" aria-controls="noteInfoBody">점검 정보 · ${esc(passed ? "check passed" : `check ${fm.check ?? "없음"}`)}${data.warnings.length ? ` · 경고 ${data.warnings.length}` : ""} <span aria-hidden="true">▾</span></button>
+      <div class="note-info-body" id="noteInfoBody">
       <div class="meta-row">${metaBadges(data)}</div>
       <div class="legend">
         <span><button type="button" class="ptag ptag-fact" tabindex="-1"><span class="ptag-k">사실</span>p.N</button> 원문 N쪽(누르면 PDF 이동)</span>
@@ -144,6 +153,7 @@ function renderNote(data) {
         <span><span class="ptag ptag-bg">배경</span> 논문 밖 일반 지식</span>
       </div>
       ${data.warnings.length ? `<ul class="warn-list">${data.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
+      </div>
     </div>
     ${data.preface_html || ""}
     ${sections}`;
@@ -151,6 +161,8 @@ function renderNote(data) {
     `<a href="#${s.id}" class="${s.memo ? "memo" : ""}">${esc(s.memo ? s.heading : s.heading.replace(/^(\d+)\.\s*/, "$1 "))}</a>`).join("");
   fillTocSelect(data.sections);
   renderMath($("note"));
+  reader.refresh();
+  notePos.ready();                                           // 수식까지 그린 뒤 읽던 자리로(숨은 칸이면 보일 때)
 }
 
 function renderNoNote(detail) {
@@ -189,6 +201,14 @@ $("tocSelect").addEventListener("change", (e) => {
   const id = e.target.value;
   e.target.value = "";                                       // 같은 절을 다시 골라도 움직이게
   if (id) $("note").querySelector(`#${CSS.escape(id)}`)?.scrollIntoView({ block: "start" });
+});
+
+// 휴대폰: 머리말(점검 정보·범례)은 접혀 있고 누르면 펼친다(넓은 화면은 단추가 없고 항상 펼쳐져 있다. app.css)
+$("note").addEventListener("click", (e) => {
+  const b = e.target.closest(".note-info-btn");
+  if (!b) return;
+  const open = b.parentElement.classList.toggle("open");
+  b.setAttribute("aria-expanded", String(open));
 });
 
 $("note").addEventListener("click", (e) => {

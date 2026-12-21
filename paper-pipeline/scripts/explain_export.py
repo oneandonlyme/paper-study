@@ -36,7 +36,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from check_quotes import load_pages
-from common import paper_os
+from common import paper_os, result_path
 
 MAX_VERSIONS = 50
 SEGMENT_RE = re.compile(r"[0-9A-Za-z가-힣][0-9A-Za-z가-힣_.-]{0,199}")
@@ -101,7 +101,10 @@ def _check_passed_note(run_dir, state, out_root):
     no_symlinks(note)
     if not note.is_file():
         raise ExportError(f"{rid}: 최종 노트가 없다: {note}")
-    recorded = next((f for f in state.get("output_files") or [] if Path(f.get("path", "")) == note), None)
+    try:                                                          # 결과 폴더를 옮겨도(내용은 아래 해시로 묶인다)
+        recorded = next((f for f in state.get("output_files") or [] if result_path(state, out_root, f.get("path", "")) == note), None)
+    except ValueError as e:
+        raise ExportError(f"{rid}: {e}") from e
     data = note.read_bytes()
     if not recorded or recorded.get("sha256") != _sha(data):
         raise ExportError(f"{rid}: 최종 노트 해시가 실행 기록과 다르다(내보내지 않음)")

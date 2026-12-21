@@ -375,5 +375,83 @@ class ScatterTests(unittest.TestCase):
         self.assertEqual({k[0] for k in found}, set(bad))
 
 
+class ResultPathTests(unittest.TestCase):
+    """결과 폴더를 옮긴 뒤 기록의 옛 절대 경로를 run 폴더 기준으로 바꿔 읽는 규칙(common.result_path). 바뀌는 것은 기록 out_dir(이름 = run_id)과
+    이름이 run_id인 폴더 바로 아래 파일뿐이고, 범위 밖·'..'·다른 run·Windows 드라이브 꼴 이름·해석할 수 없는 기록은 기록 경로로 돌아가지 않고
+    ValueError다. results 없음(시험 기록)은 기록 out_dir의 부모가 결과 폴더다. 링크는 지금 결과 폴더 아래 run 폴더·파일에서 거절한다."""
+    OLD = "/old/Outputs/paper-pipeline/claude/runs"                 # 옛 결과 폴더 꼴(지어낸 절대 경로)
+    NEW = Path("/new/library/results/runs")
+
+    def state(self, rid):
+        return {"run_id": rid, "out_dir": f"{self.OLD}/{rid}"}
+
+    def test_out_dir_and_files_right_under_it_move(self):
+        for rid, names in (("20261118-192900-toy2026x", ["toy2026x.md", "report.md"]),                      # read·verify
+                           ("20261124-235504-toy2026x-explain", ["toy2026x-explain.md"]),
+                           ("20261126-055438-toy2026x-translate", ["toy2026x-ko.json", "toy2026x-ko.md"]),
+                           ("20261120-101500-홍길동2020국내", ["홍길동2020국내.md"])):                         # 한글 citekey
+            st = self.state(rid)
+            with self.subTest(rid=rid):
+                self.assertEqual(common.result_path(st, self.NEW, st["out_dir"]), self.NEW / rid)
+                for name in names:
+                    self.assertEqual(common.result_path(st, self.NEW, f"{st['out_dir']}/{name}"), self.NEW / rid / name)
+                    mid = f"/mid/library/results/runs/{rid}/{name}"                         # 옮긴 뒤 이어 하기로 새 자리에 적힌 파일 → 또 옮겨도 찾는다
+                    self.assertEqual(common.result_path(st, self.NEW, mid), self.NEW / rid / name)
+
+    def test_paths_outside_the_rule_are_refused(self):
+        """규칙 밖은 기록 경로를 돌려주지 않고 거절한다(옛 자리를 대신 읽지 않는다). 돌려주는 경로는 늘 결과 폴더 아래다."""
+        rid = "20261118-195818-toy2026x"
+        st = self.state(rid)
+        for path in ("/old/Papers/toy2026x.pdf",                     # PDF(부르는 쪽이 넘기지 않는다)
+                     "/old/paper-pipeline/cache/runs/_inputs/toy2026x-05판-사본.md",   # verify 입력 노트
+                     f"{st['out_dir']}/sub/toy2026x.md", f"{st['out_dir']}/..", f"{st['out_dir']}/../other.md",
+                     f"{self.OLD}/20261118-192900-toy2026x/toy2026x.md",                        # 다른 run 폴더
+                     f"{self.OLD}/toy2026x.md", "toy2026x.md", "", None, f"{st['out_dir']}/C:x.md"):   # 마지막: Windows 드라이브 꼴 이름
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                common.result_path(st, self.NEW, path)
+        for bad in ({"run_id": "other-id", "out_dir": st["out_dir"]}, {"run_id": "..", "out_dir": f"{self.OLD}/.."},
+                    {"run_id": ".", "out_dir": f"{self.OLD}/."}, {"run_id": "", "out_dir": "/"}, {"run_id": rid, "out_dir": ""},
+                    {"run_id": rid}, {"out_dir": st["out_dir"]}, {"run_id": None, "out_dir": None},
+                    {"run_id": "C:", "out_dir": f"{self.OLD}/C:"}, {"run_id": "a/b", "out_dir": f"{self.OLD}/a/b"},
+                    {"run_id": rid, "out_dir": f"{self.OLD}/{rid}/.."}, {"run_id": rid, "out_dir": "/old/Outputs/paper-pipeline/claude"}):
+            for results in (self.NEW, None):
+                with self.subTest(state=bad, results=results), self.assertRaises(ValueError):    # 기록이 규칙에 맞지 않으면 거절
+                    common.result_path(bad, results, f"{bad.get('out_dir')}/toy2026x.md")
+        # 시험 기록(results 없음): 기록 out_dir의 부모가 결과 폴더(옛 자리 그대로가 아니라 같은 규칙)
+        self.assertEqual(common.result_path(st, None, f"{st['out_dir']}/toy2026x.md"), Path(f"{st['out_dir']}/toy2026x.md"))
+        self.assertEqual(common.result_path(st, None, f"/mid/runs/{rid}/toy2026x.md"), Path(f"{st['out_dir']}/toy2026x.md"))
+
+    def test_links_under_results_are_refused(self):
+        """지금 결과 폴더 아래 run 폴더(부모)·파일이 링크이면 거절한다. 링크 대상 파일의 해시가 맞아도 위치 검사를 대신하지 않는다.
+        결과 폴더 자체가 링크(사용자가 다른 디스크에 둔 경우)인 것은 괜찮다."""
+        rid = "20261118-192900-toy2026x"
+        st = self.state(rid)
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            res, outside = t / "results" / "runs", t / "outside" / rid
+            outside.mkdir(parents=True)
+            (outside / "toy2026x.md").write_text("밖", "utf-8")
+            res.mkdir(parents=True)
+            (res / rid).symlink_to(outside, target_is_directory=True)                 # 부모 run 폴더가 결과 폴더 밖으로 가는 링크
+            for path in (st["out_dir"], f"{st['out_dir']}/toy2026x.md"):
+                with self.subTest(parent_link=path), self.assertRaisesRegex(ValueError, "링크"):
+                    common.result_path(st, res, path)
+            (res / rid).unlink()
+            (res / rid).mkdir()
+            (res / rid / "toy2026x.md").symlink_to(outside / "toy2026x.md")            # 파일 링크
+            with self.assertRaisesRegex(ValueError, "링크"):
+                common.result_path(st, res, f"{st['out_dir']}/toy2026x.md")
+            (res / rid / "report.md").write_text("r", "utf-8")
+            self.assertEqual(common.result_path(st, res, f"{st['out_dir']}/report.md"), res / rid / "report.md")
+            (t / "linked").symlink_to(res, target_is_directory=True)
+            self.assertEqual(common.result_path(st, t / "linked", f"{st['out_dir']}/report.md"), t / "linked" / rid / "report.md")
+
+    def test_not_moved_yet_gives_the_same_place(self):
+        """옮기기 전(기록 out_dir가 지금 결과 폴더 아래)에는 바뀌는 것이 없다."""
+        rid = "20261118-192900-toy2026x"
+        st = {"run_id": rid, "out_dir": str(pr.OUT_RUNS / rid)}
+        self.assertEqual(common.result_path(st, pr.OUT_RUNS, f"{st['out_dir']}/report.md"), pr.OUT_RUNS / rid / "report.md")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -497,6 +497,84 @@ class PaperRunTest(unittest.TestCase):
         self.assertIn("checked_refs 누락", st["failure"]["detail"])
         self.assertIsNone(st["result"])
 
+    # ── verify: 노트 머리말 pdf가 상대 경로일 때 PDF 폴더(자료 폴더 밖일 수 있음)에서도 찾는다 ──
+    def _verify_pdf(self, pdf_text, lib_pdf=None, papers_pdf=None):
+        """자료 폴더(lib)와 PDF 폴더(papers)를 임시로 갈라 두고 verify. lib_pdf·papers_pdf는 각 폴더에 둘 파일 이름(None이면 안 둠)."""
+        t = Path(self.tmp.name)
+        lib, papers = t / "lib", t / "outside" / "Papers"
+        for d in (lib / "papers", papers):
+            d.mkdir(parents=True, exist_ok=True)
+        for d, name in ((lib / "papers", lib_pdf), (papers, papers_pdf)):
+            if name:
+                make_pdf(d / name)
+        src = self.notes / f"{CK}.md"
+        src.write_text(self.note.replace(yaml_path(self.pdf), yaml_path(pdf_text)), "utf-8")
+        self.before = src.read_bytes()
+        self.src, self.lib, self.papers_dir = src, lib, papers
+        with mock.patch.object(pr, "LIBRARY", lib), mock.patch.object(pr, "PAPERS", papers):
+            return self.main("verify", str(src))
+
+    def _assert_found(self, out, pdf):
+        self.assertEqual(self.state(out["run_id"])["input"]["pdf"], str(pdf))
+        self.assertEqual(self.state(out["run_id"])["input"]["pdf_sha256"], hashlib.sha256(Path(pdf).read_bytes()).hexdigest())
+        self.assertEqual(self.src.read_bytes(), self.before)                      # 원래 노트는 그대로
+
+    def test_verify_papers_dir_outside_library(self):
+        for i, text in enumerate((f"papers/{CK}.pdf", f"old-refs/Papers/{CK}.pdf")):       # 요즘 주간 준비 노트·더 옛 노트
+            with self.subTest(text):
+                time.sleep(1.1 * i)                                              # run-id는 초 단위
+                code, out = self._verify_pdf(text, papers_pdf=f"{CK}.pdf")
+                self.assertEqual(code, 0)
+                self._assert_found(out, self.papers_dir / f"{CK}.pdf")
+
+    def test_verify_library_first_then_default_layout(self):
+        code, out = self._verify_pdf(f"papers/{CK}.pdf", lib_pdf=f"{CK}.pdf", papers_pdf=f"{CK}.pdf")     # 양쪽에 있으면 자료 폴더 쪽
+        self.assertEqual(code, 0)
+        self._assert_found(out, self.lib / "papers" / f"{CK}.pdf")
+        time.sleep(1.1)
+        with mock.patch.object(pr, "LIBRARY", self.lib), mock.patch.object(pr, "PAPERS", self.lib / "papers"):      # 기본 배치(PDF 폴더 = library/papers)
+            code, out = self.main("verify", str(self.src))
+        self.assertEqual(code, 0)
+        self._assert_found(out, self.lib / "papers" / f"{CK}.pdf")
+
+    def test_verify_absolute_path_is_exact(self):
+        elsewhere = Path(self.tmp.name) / "elsewhere" / f"{CK}.pdf"
+        elsewhere.parent.mkdir()
+        make_pdf(elsewhere)
+        code, out = self._verify_pdf(str(elsewhere))
+        self.assertEqual(code, 0)
+        self._assert_found(out, elsewhere)
+        gone = str(Path(self.tmp.name) / "gone" / f"{CK}.pdf")                  # 절대 경로가 없으면 PDF 폴더의 같은 이름으로 넘어가지 않는다
+        with self.assertRaises(SystemExit) as cm:
+            self._verify_pdf(gone, papers_pdf=f"{CK}.pdf")
+        self.assertIn(gone, str(cm.exception))
+
+    def test_verify_missing_pdf_stops_before_model_and_lists_places(self):
+        with self.assertRaises(SystemExit) as cm:
+            self._verify_pdf(f"papers/{CK}.pdf", papers_pdf="other2026x.pdf")   # 비슷한 이름·다른 논문은 집지 않는다
+        msg = str(cm.exception)
+        self.assertIn(str(self.lib / "papers" / f"{CK}.pdf"), msg)
+        self.assertIn(str(self.papers_dir / f"{CK}.pdf"), msg)
+        self.assertEqual(self.models.calls, [])
+        self.assertEqual(self.src.read_bytes(), self.before)
+
+    def test_verify_papers_dir_lookup_is_file_name_only(self):
+        outside = Path(self.tmp.name) / "outside"
+        (outside / "Papers" / "sub").mkdir(parents=True)
+        for decoy in (outside / "Papers" / "sub" / f"{CK}.pdf", outside / f"{CK}.pdf", outside / "Papers" / f"{CK}.txt"):    # 하위·상위 폴더, 다른 확장자
+            make_pdf(decoy)
+        for text in (f"papers/sub/{CK}.pdf", f"../{CK}.pdf", f"papers/../sub/{CK}.pdf", f"papers/{CK}.txt"):
+            with self.subTest(text), self.assertRaises(SystemExit) as cm:
+                self._verify_pdf(text)
+            self.assertIn("찾아본 자리", str(cm.exception))
+        self.assertEqual(self.models.calls, [])
+
+    def test_verify_empty_pdf_value_is_refused(self):
+        for text in ("", "."):
+            with self.subTest(text), self.assertRaises(SystemExit):
+                self._verify_pdf(text, papers_pdf=f"{CK}.pdf")
+        self.assertEqual(self.models.calls, [])
+
     # ── 독립 검토 F6: 호출 위치 기준 상대 경로 ──
     def test_f6_relative_paths_from_other_cwd(self):
         import os
@@ -552,6 +630,100 @@ class PaperRunTest(unittest.TestCase):
                 self.assertEqual(len(self.models.calls), n)                     # 모델을 다시 부르지 않음
                 self.assertIn("변조", f.read_text("utf-8"))                     # 증거 보존
                 time.sleep(1.1)
+
+    # ── #72 3-3: 결과 폴더를 옮긴 뒤(기록에는 옛 절대 경로) ──
+    def _run_at_old_place(self, **kw):
+        """옛 결과 폴더(지금 설정 밖)에 run을 만들고 그 run 폴더를 지금 결과 폴더로 옮긴다 → (run_id, 옛 run 폴더)."""
+        old = Path(self.tmp.name) / "Outputs" / "paper-pipeline" / "claude" / "runs"
+        with mock.patch.object(pr, "OUT_RUNS", old):
+            run_id = self._interrupt_after_finalize()[0] if kw.get("finalize") else self.main("read", CK)[1]["run_id"]
+        self.assertEqual(self.state(run_id)["out_dir"], str(old / run_id))                # 기록에는 옛 자리
+        self.out.mkdir(parents=True, exist_ok=True)
+        (old / run_id).rename(self.out / run_id)
+        return run_id, old / run_id
+
+    def test_s4_resume_after_results_move_writes_new_place(self):
+        self.models.fail_on = ("stage2", pr.StageError("model_call_failed", "가상 실패"))
+        run_id, old = self._run_at_old_place()
+        self.models.fail_on = None
+        code, out = self.main("resume", run_id)
+        self.assertEqual((code, out["status"]), (0, "verified"))
+        self.assertEqual((Path(out["note"]).parent, Path(out["report"]).parent), (self.out / run_id, self.out / run_id))
+        self.assertFalse(old.exists())                                                  # 옛 결과 폴더를 다시 만들지 않는다
+        st = self.state(run_id)
+        self.assertEqual(st["out_dir"], str(old))                                       # 기록은 고쳐 쓰지 않는다
+        self.assertTrue(all(Path(f["path"]).parent == self.out / run_id for f in st["output_files"]))
+        self.assertEqual(self.main("resume", run_id), (0, {"run_id": run_id, "status": "verified", "note": "이미 끝난 실행이다(다시 하지 않음)"}))
+
+    def test_s4_moved_final_files_pass_integrity_and_tampering_still_fails(self):
+        run_id, old = self._run_at_old_place(finalize=True)
+        n = len(self.models.calls)
+        code, out = self.main("resume", run_id)                                         # 옮긴 최종 노트·보고서를 해시로 대조
+        self.assertEqual((code, out["status"], len(self.models.calls)), (0, "verified", n))
+        self.assertFalse(old.exists())
+        time.sleep(1.1)                                                                 # run-id(초 단위)가 겹치지 않게
+        run_id, old = self._run_at_old_place(finalize=True)
+        f = self.out / run_id / "report.md"
+        f.write_text(f.read_text("utf-8") + "\n변조\n", "utf-8")
+        code, _ = self.main("resume", run_id)
+        st = self.state(run_id)
+        self.assertEqual((code, st["failure"]["code"]), (2, "integrity"))
+        self.assertIn(str(self.out / run_id / "report.md"), st["failure"]["detail"])    # 지금 자리를 보고 거절(옛 자리 '없음'이 아님)
+        self.assertFalse(old.exists())
+
+    def test_s4_run_without_out_root_keeps_recorded_place(self):
+        """시험 기록·새 run(out_root 없음)은 기록 그대로 쓴다(지금 결과 폴더로 바꾸지 않는다)."""
+        run_id, old = self._run_at_old_place()
+        self.assertEqual(pr.Run(self.runs / run_id).out, old)
+        self.assertEqual(pr.Run(self.runs / run_id, out_root=self.out).out, self.out / run_id)
+
+    def test_s4_legacy_verify_note_in_results_folder_is_leak_checked(self):
+        """옛 검증 노트(<citekey>.md)는 결과 폴더(NOTES_DIR)와 함께 옮긴다: 1단계 누출 확인이 그 노트를 대조 대상으로 본다."""
+        legacy = self.notes / f"{CK}.md"
+        legacy.write_text(self.note, "utf-8")
+        code, out = self.main("read", CK)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.state(out["run_id"])["independence"]["notes_checked_absent"], [pr.rel(legacy)])
+
+    # ── #72 3-3 수정 1회차(Codex F1·F2·F4) ──
+    def test_fix1_resume_refuses_unresolvable_out_dir_and_linked_run_folder(self):
+        """F1: 기록 out_dir 이름이 run_id가 아니면(옛 공용 폴더) 그 자리로 이어 쓰지 않고 명시 거절한다.
+        F2: 지금 결과 폴더의 run 폴더가 밖으로 가는 링크면 거절한다. 둘 다 모델을 부르지 않고 기록을 고치지 않는다."""
+        self.models.fail_on = ("stage2", pr.StageError("model_call_failed", "가상 실패"))
+        run_id, old = self._run_at_old_place()
+        self.models.fail_on = None
+        n, sf = len(self.models.calls), self.runs / run_id / "state.json"
+        before = sf.read_text("utf-8")
+        sf.write_text(json.dumps(self.state(run_id) | {"out_dir": str(old.parent)}), "utf-8")
+        with self.assertRaisesRegex(SystemExit, "이어 할 수 없다.*바로 아래가 아니다"):
+            self.main("resume", run_id)
+        sf.write_text(before, "utf-8")
+        outside = Path(self.tmp.name) / "outside" / run_id
+        outside.parent.mkdir()
+        (self.out / run_id).rename(outside)
+        (self.out / run_id).symlink_to(outside, target_is_directory=True)
+        with self.assertRaisesRegex(SystemExit, "이어 할 수 없다.*링크"):
+            self.main("resume", run_id)
+        self.assertEqual((len(self.models.calls), sf.read_text("utf-8")), (n, before))
+        self.assertFalse(old.exists())
+
+    def test_fix1_finished_run_resume_checks_results_without_model_call(self):
+        """F4: 끝난 run의 이어 하기는 모델을 다시 부르지 않지만 결과가 지금 결과 폴더에 그대로인지 확인한다. 없거나 링크면
+        0이 아닌 코드와 integrity 사유(기록은 고치지 않는다). F2: 해시가 같은 밖의 파일로 가는 링크도 거절."""
+        code, out = self.main("read", CK)
+        run_id, status = out["run_id"], out["status"]
+        self.assertEqual(self.main("resume", run_id), (0, {"run_id": run_id, "status": status, "note": "이미 끝난 실행이다(다시 하지 않음)"}))
+        n, before = len(self.models.calls), (self.runs / run_id / "state.json").read_text("utf-8")
+        report, outside = self.out / run_id / "report.md", Path(self.tmp.name) / "report-outside.md"
+        report.rename(outside)
+        code, out = self.main("resume", run_id)
+        self.assertEqual((code, out["status"], out["failure"]["code"]), (2, status, "integrity"))
+        self.assertIn("report.md(없음)", out["failure"]["detail"])
+        report.symlink_to(outside)
+        code, out = self.main("resume", run_id)
+        self.assertEqual((code, out["failure"]["code"]), (2, "integrity"))
+        self.assertIn("링크", out["failure"]["detail"])
+        self.assertEqual((len(self.models.calls), (self.runs / run_id / "state.json").read_text("utf-8")), (n, before))
 
     # ── 재검토 N2: 사라진 앞 라운드 flag 위치 ──
     def test_n2_vanished_prior_flag_ref_cannot_be_resolved(self):

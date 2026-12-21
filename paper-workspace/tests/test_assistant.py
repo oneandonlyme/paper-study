@@ -611,7 +611,8 @@ console.log(JSON.stringify({ tags, chips, ols, text: box.textContent }));
         shim = tmp.root / "assistant.mjs"
         src = (STATIC / "js" / "assistant.js").read_text("utf-8").replace(
             'import { getJSON, postJSON, fmtTime, elapsed } from "./common.js";',
-            "const getJSON=null, postJSON=null, fmtTime=(x)=>x, elapsed=()=>'';")
+            "const getJSON=null, postJSON=null, fmtTime=(x)=>x, elapsed=()=>'';").replace(
+            'import { autoGrow } from "./view.js";', "const autoGrow=null;")
         shim.write_text(src, encoding="utf-8")
         p = subprocess.run([node, str(runner), shim.as_uri()], capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(p.returncode, 0, p.stderr)

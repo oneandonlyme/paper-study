@@ -267,6 +267,102 @@ class AskRunTests(unittest.TestCase):
         self.assertIsNone(out["context"].get("explain_run"))
         self.assertTrue(any("해시" in w for w in out["context"]["warnings"]), out["context"]["warnings"])
 
+    def moved_context_runs(self, **kw):
+        """해설·번역 run을 옛 결과 폴더(self.out)에 만들고 지금 결과 폴더로 옮긴다(기록에는 옛 절대 경로). 실제 기록처럼 RUNS·OUT_RUNS를 바꿔 끼운다."""
+        er, tr = self.add_context_runs(**kw)
+        new = self.tmp / "library" / "results" / "runs"
+        new.mkdir(parents=True)
+        for rid in (er, tr):
+            (self.out / rid).rename(new / rid)
+        for k, v in (("RUNS", self.runs), ("OUT_RUNS", new)):
+            p = mock.patch.object(pr, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+        return er, tr, new
+
+    def test_s4_context_runs_found_after_results_move(self):
+        er, tr, new = self.moved_context_runs()
+        for kind, rid, name in (("explain", er, f"{CK}-explain.md"), ("translate", tr, f"{CK}-ko.json")):
+            for want in (None, rid):                                         # 가장 최근 통과 run · 고른 run
+                with self.subTest(kind=kind, run_id=want):
+                    self.assertEqual(pr.ask_context_run(kind, want, CK), (new / rid / name, rid, None))
+        self.assertEqual(pr.ask_context_run("explain", er, CK, self.runs)[:2], (None, None))   # 시험 기록(runs_root)은 기록 out_dir의 부모 = 옛 자리
+        args = argparse.Namespace(target=str(self.pdf), citekey=CK, timeout=600, log_dir=None)
+        with mock.patch.object(pr, "call_claude_bounded", return_value=claude_meta(GOOD)) as cl, \
+                contextlib.redirect_stdout(io.StringIO()) as buf:
+            self.assertEqual(pr.run_ask(args, stdin=io.BytesIO(json.dumps(request()).encode("utf-8"))), 0)   # runs_root 없음 = 실제 기록
+        out = json.loads(buf.getvalue())
+        self.assertEqual((out["context"]["explain_run"], out["context"]["translate_run"], out["context"]["warnings"]), (er, tr, []))
+        self.assertIn("EXPLAIN-MARK", cl.call_args[0][0])
+        self.assertIn("번역 TR-MARK", cl.call_args[0][0])
+        st_file = self.runs / er / "state.json"                             # 옮긴 뒤 이어 한 run: 결과 파일 기록은 새 자리, out_dir는 옛 자리
+        st = json.loads(st_file.read_text("utf-8"))
+        st["output_files"][0]["path"] = str(new / er / f"{CK}-explain.md")
+        st_file.write_text(json.dumps(st), encoding="utf-8")
+        self.assertEqual(pr.ask_context_run("explain", er, CK)[:2], (new / er / f"{CK}-explain.md", er))
+
+    def test_s4_moved_context_run_still_checks_hash_and_link(self):
+        er, tr, new = self.moved_context_runs(tamper=True)
+        p, rid, why = pr.ask_context_run("explain", er, CK)
+        self.assertEqual((p, rid), (None, None))
+        self.assertIn("해시", why)
+        note = new / er / f"{CK}-explain.md"
+        real = self.tmp / "real-explain.md"
+        note.rename(real)
+        note.symlink_to(real)                                                # 옮긴 자리의 파일이 링크면 거절
+        p, rid, why = pr.ask_context_run("explain", er, CK)
+        self.assertEqual((p, rid), (None, None))
+        self.assertIn("링크", why)
+
+    def test_fix1_context_run_refuses_unresolvable_out_dir_and_parent_link(self):
+        """수정 1회차 F1: 기록 out_dir가 run 폴더가 아니면(옛 공용 폴더) 그 자리의 해시 일치 파일도 쓰지 않고 이유를 남긴다.
+        F2: 지금 결과 폴더의 run 폴더가 밖으로 가는 링크면 해시가 맞아도 거절한다."""
+        er, tr, new = self.moved_context_runs()
+        st_file, name = self.runs / er / "state.json", f"{CK}-explain.md"
+        st = json.loads(st_file.read_text("utf-8"))
+        shared = self.tmp / "old" / "claude"
+        shared.mkdir(parents=True)
+        (shared / name).write_bytes((new / er / name).read_bytes())
+        st_file.write_text(json.dumps(st | {"out_dir": str(shared), "output_files": [st["output_files"][0] | {"path": str(shared / name)}]}), "utf-8")
+        for want in (er, None):
+            with self.subTest(run_id=want):
+                p, rid, why = pr.ask_context_run("explain", want, CK)
+                self.assertEqual((p, rid), (None, None))
+                self.assertIn("바로 아래가 아니다", why)
+        st_file.write_text(json.dumps(st), "utf-8")
+        outside = self.tmp / "outside" / er
+        outside.parent.mkdir()
+        (new / er).rename(outside)
+        (new / er).symlink_to(outside, target_is_directory=True)
+        p, rid, why = pr.ask_context_run("explain", er, CK)
+        self.assertEqual((p, rid), (None, None))
+        self.assertIn("링크", why)
+
+    def test_fix1_auto_selected_context_run_warns_when_unusable(self):
+        """수정 1회차 F3: 자동 선택(run_id 없음)에서 통과 run이 없으면 경고 없이, 통과 run은 있는데 못 쓰면(없음·해시) 이유를 경고로 남긴다.
+        더 오래된 통과 run을 쓰면 최근 run을 못 쓴 이유도 남긴다. 답은 막지 않는다."""
+        self.assertEqual(pr.ask_context_run("explain", None, CK, self.runs), (None, None, None))      # 후보 없음
+        er, _ = self.add_context_runs()
+        name = f"{CK}-explain.md"
+        (self.out / er / name).rename(self.tmp / "gone.md")                  # 결과를 옮기지 않았거나 지웠다
+        p, rid, why = pr.ask_context_run("explain", None, CK, self.runs)
+        self.assertEqual((p, rid), (None, None))
+        self.assertIn(f"{er}: 결과 파일이 없거나", why)
+        with mock.patch.object(pr, "call_claude_bounded", return_value=claude_meta(GOOD)):
+            code, out = self.run_ask(request())
+        self.assertEqual(code, 0)
+        self.assertTrue(any(er in w and "해설 없이" in w for w in out["context"]["warnings"]), out["context"]["warnings"])
+        older = f"20261101-000000-{CK}-explain"                             # 더 오래된 통과 run(쓸 수 있다)
+        (self.out / older).mkdir()
+        (self.tmp / "gone.md").rename(self.out / older / name)
+        st = json.loads((self.runs / er / "state.json").read_text("utf-8"))
+        (self.runs / older).mkdir()
+        (self.runs / older / "state.json").write_text(json.dumps(st | {"run_id": older, "out_dir": str(self.out / older), "output_files": [
+            st["output_files"][0] | {"path": str(self.out / older / name)}]}), "utf-8")
+        p, rid, why = pr.ask_context_run("explain", None, CK, self.runs)
+        self.assertEqual((p, rid), (self.out / older / name, older))
+        self.assertIn(er, why)
+
     def test_context_run_of_other_paper_is_refused(self):
         er, _ = self.add_context_runs(ck="other2026x")
         with mock.patch.object(pr, "call_claude_bounded", return_value=claude_meta(GOOD)) as cl:

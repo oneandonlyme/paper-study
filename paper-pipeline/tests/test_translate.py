@@ -547,7 +547,7 @@ class TranslateRunTest(unittest.TestCase):
         other = self.t / "other-runs" / "20261126-000000-x-explain"
         other.mkdir(parents=True)
         (other / "state.json").write_text(json.dumps({"run_id": other.name, "command": "explain", "status": "failed",
-                                                      "out_dir": str(self.t / "o")}), encoding="utf-8")
+                                                      "out_dir": str(self.t / "o" / other.name)}), encoding="utf-8")
         with self.assertRaises(SystemExit) as e:
             self.main("resume", other.name, "--runs-dir", str(other.parent))
         self.assertIn("translate run에만", str(e.exception))

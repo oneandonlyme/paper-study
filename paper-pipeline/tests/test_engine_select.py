@@ -430,7 +430,7 @@ class CodexWriterClaudeChecker(unittest.TestCase):
         """이 기능 전에 만든 run(state models가 claude·codex 키)도 이어 하기에서 같은 엔진·값으로 읽는다."""
         d = Path(self.tmp.name) / "old"
         d.mkdir()
-        (d / "state.json").write_text(json.dumps({"out_dir": str(d), "models": {
+        (d / "state.json").write_text(json.dumps({"run_id": "old", "out_dir": str(d), "models": {
             "claude": {"requested": "opus", "effort": "high", "source": None, "seen": ["x"]},
             "codex": {"model": "gpt-6-luna", "reasoning_effort": "low", "source": None}}}), "utf-8")
         run = pr.Run(d)

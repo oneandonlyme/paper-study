@@ -3,6 +3,7 @@
 // 모델 출력·질문·사유는 모두 textContent와 DOM 요소로만 넣는다(HTML 문자열로 넣지 않고 링크도 만들지 않음, XSS 방지).
 // 서버 쪽 경계(호출 직전 예약·대화당 상한·한 번에 1건·취소·LAN 로그인)는 app/assistant.py와 server.py guard.
 import { getJSON, postJSON, fmtTime, elapsed } from "./common.js";
+import { autoGrow } from "./view.js";
 
 const $ = (id) => document.getElementById(id);
 const TAG_RE = /\[(?:사실-p\.(\d+)|해석|배경)\]/g;            // 해설과 같은 식(notes.TAG_RE·explain_check.TAG_RE)
@@ -355,7 +356,8 @@ export function initAssistant({ citekey, detail, goToPage }) {
   function updateCount() {
     $("asCount").textContent = `${$("asQ").value.length}/${$("asQ").maxLength}`;
   }
-  $("asQ").addEventListener("input", updateCount);
+  const fitQ = autoGrow($("asQ"));                             // 휴대폰: 한 줄로 시작해 넉 줄까지(넓은 화면은 그대로)
+  $("asQ").addEventListener("input", () => { updateCount(); fitQ(); });
   $("asQ").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); $("asForm").requestSubmit(); }
   });
@@ -378,6 +380,7 @@ export function initAssistant({ citekey, detail, goToPage }) {
         { assistant: a.id, question, use_rq: $("asRq").checked });
       $("asQ").value = "";
       updateCount();
+      fitQ();
       await loadConvs(st.convId);
       setBusy(true);
       schedule();

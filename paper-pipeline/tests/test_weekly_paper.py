@@ -553,6 +553,46 @@ class TestPrepare(Base):
             target, _ = wp.select_prepare(self.cur, D(2026, 11, 23))
             self.assertIsNone(target, code)
 
+    def test_s4_moved_results_keep_guide_source(self):
+        """#72 3-3: 결과 폴더를 옮긴 뒤(기록에는 옛 절대 경로) 실제 기록(코드 폴더 root)은 지금 결과 폴더에서 근거 노트를 찾는다 → verified·full.
+        시험용 root는 기록 그대로 읽으므로 같은 기록이 '최종 노트 없음'(blocked)이 된다 = 고치기 전의 조용한 실패."""
+        rid, old = "20261120-100000-toyA", self.ws / "Outputs" / "paper-pipeline" / "claude" / "runs"
+        d = self.add_run()
+        st = json.loads((d / "state.json").read_text(encoding="utf-8"))
+        st["out_dir"] = str(old / rid)
+        st["result"].update(note=str(old / rid / "toyA.md"), report=str(old / rid / "report.md"))
+        (d / "state.json").write_text(json.dumps(st), encoding="utf-8")
+        entry = self.cur["weeks"][0]
+        self.assertEqual(wp.prep_status(self.cur, entry)["state"], "blocked")                    # 시험용 root: 기록 그대로
+        with mock.patch.object(wp, "RECORDS", self.root / "cache"), mock.patch.object(wp, "RESULTS", self.out_runs):
+            wp.P = wp.Paths(wp.ROOT, self.ws, guide_dir=self.vault, curriculum=self.root / "config" / "curriculum.yaml")
+            src, why = wp.note_source(entry)
+            self.assertIsNone(why)
+            self.assertEqual((src["run_id"], src["note"], src["report"]),
+                             (rid, str(self.out_runs / rid / "toyA.md"), str(self.out_runs / rid / "report.md")))
+            self.assertEqual(wp.prep_status(self.cur, entry)["state"], "verified")
+            self.assertEqual(wp.decide_variant(src, why), ("full", None))
+        self.assertFalse(old.exists())
+
+    def test_fix1_linked_run_folder_and_missing_report(self):
+        """#72 3-3 수정 1회차: 실제 기록(코드 폴더 root)에서 보고서가 없으면 그 경로를 내지 않는다(F5, 안내 표에는 '없음').
+        지금 결과 폴더의 근거 run 폴더가 링크면 해시가 같아도 근거로 쓰지 않는다(F2)."""
+        rid = "20261120-100000-toyA"
+        d = self.add_run()
+        st = json.loads((d / "state.json").read_text(encoding="utf-8"))
+        (d / "state.json").write_text(json.dumps(st | {"out_dir": str(self.out_runs / rid)}), encoding="utf-8")
+        entry = self.cur["weeks"][0]
+        with mock.patch.object(wp, "RECORDS", self.root / "cache"), mock.patch.object(wp, "RESULTS", self.out_runs):
+            wp.P = wp.Paths(wp.ROOT, self.ws, guide_dir=self.vault, curriculum=self.root / "config" / "curriculum.yaml")
+            (self.out_runs / rid / "report.md").unlink()
+            src, why = wp.note_source(entry)
+            self.assertEqual((why, src["note"], src["report"]), (None, str(self.out_runs / rid / "toyA.md"), None))
+            outside = self.tmp / "outside"
+            (self.out_runs / rid).rename(outside)
+            (self.out_runs / rid).symlink_to(outside, target_is_directory=True)
+            self.assertIsNone(wp.run_summaries("toyA")[0]["note"])
+            self.assertEqual(wp.prep_status(self.cur, entry)["state"], "blocked")
+
     def test_running_run_is_left_alone_until_stale(self):
         fresh = datetime.datetime.now().isoformat(timespec="seconds")
         self.add_run(status="running", updated=fresh, note=False)

@@ -321,7 +321,7 @@ class WindowsPlaceTests(Base):
     def test_run_record_cannot_open_another_folder(self):
         """실행 기록(state.json)에 적힌 out_dir은 쓰기 허용이 되지 않는다."""
         (self.lib / "run").mkdir()
-        (self.lib / "run" / "state.json").write_text(json.dumps({"out_dir": str(self.out)}), encoding="utf-8")
+        (self.lib / "run" / "state.json").write_text(json.dumps({"run_id": "run", "out_dir": str(self.out / "run")}), encoding="utf-8")
         with windows(self.lib):
             run = pr.Run(self.lib / "run")
             self.refused(lambda: po.write_text(run.out / "note.txt", "x"))

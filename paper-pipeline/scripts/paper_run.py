@@ -7,7 +7,8 @@
   verify <노트.md>           기존 노트의 사본(notes/note-r0.md)으로 같은 게이트·재독해를 실행한다. 원래 노트는 읽기만 한다
   resume <run-id>            멈춘(failed·interrupted·running) 실행을 이어 한다. 완료 단계는 다시 부르지 않는다. 단계를 재사용하거나
                              새로 실행하기 전마다 입력 PDF·원래 노트, 실행 산출물(src/·notes/·verify/), 최종 노트·보고서의 기록
-                             해시를 대조하고 다르면 integrity로 멈춘다(파일은 고치지 않음)
+                             해시를 대조하고 다르면 integrity로 멈춘다(파일은 고치지 않음). 끝난(passed·verified·needs-fix) run은
+                             모델을 부르지 않고 같은 대조만 해서, 다르면 failure integrity·코드 2(기록은 고치지 않음)
   status [run-id]            실행 목록 또는 한 실행의 state.json
   explain <PDF 경로 | citekey>  빠른 해설: 전처리(extract) → Claude 1회(도구 없음, config/prompts/explain.md, 8개 절 +
                              "나의 메모") → explain_check(모델 없음) → 불통과면 오류 목록과 앞 출력을 붙여 Claude 1회 더 → 통과한 것만
@@ -182,6 +183,7 @@
      상한을 넘거나 형식이 다르면 모델을 부르지 않고 failed(limit_exceeded·input, model_called false).
   원문: PDF를 임시 폴더에 extract_pdf로 추출한 pages.txt(쪽 200·글자 300,000 상한, 스캔본 거절). 해설·번역은 records/runs의 통과 run이고
      state output_files 해시가 맞을 때만 참고로 넣는다(해설 60,000자·번역 120,000자에서 줄 경계로 자름, 잘렸으면 context에 표시).
+     고른 run이나 자동으로 고른 최근 통과 run을 쓰지 못하면(없음·해시·링크·위치 해석 불가) 이유를 warnings에 남기고 빼고 답한다.
      연구 맥락은 use_rq일 때 사용자 설정 research.md "연구주제 요약" 절(research_summary).
   프롬프트: config/prompts/ask.md + 조교 역할 + 데이터 블록(PAPER·EXPLAIN·TRANSLATION·RESEARCH·HISTORY·QUESTION). 블록은 호출마다
      새 임의 경계값으로 감싸 열고 닫으며(<<<이름 경계값>>> … <<<끝 이름 경계값>>>), 데이터 안의 경계값은 지운다. 마지막 지시는 블록 뒤에
@@ -280,7 +282,7 @@ import lint_notes
 import paper_models
 import paper_os
 import paper_settings
-from common import CACHE, LIBRARY, MODEL_PREFS, NOTES, PAPERS, REGISTRY, REPO, RESULTS, ROOT, SETTINGS, config_file, paper_pdf, read_note
+from common import CACHE, LIBRARY, MODEL_PREFS, NOTES, PAPERS, REGISTRY, REPO, RESULTS, ROOT, SETTINGS, config_file, note_pdf, paper_pdf, read_note, result_path
 import agy_cli                                                 # noqa: E402  common이 config/를 import 경로에 넣은 뒤(agy_cli가 paper_models를 읽는다)
 from pass1_pages import select as pass1_select
 
@@ -587,10 +589,13 @@ def trust_dirs(*dirs):
 
 
 class Run:
-    def __init__(self, run_dir, out_dir=None):
+    def __init__(self, run_dir, out_dir=None, out_root=None):
+        """out_root: 지금 결과 폴더(이어 하기). 기록 out_dir 대신 그 아래 같은 run 폴더를 쓰고 읽는다(result_path). None이면 기록 out_dir의
+        부모. 기록을 해석할 수 없거나 run 폴더가 링크면 ValueError."""
         self.dir = Path(run_dir)
         self.state = json.loads((self.dir / "state.json").read_text(encoding="utf-8"))
-        self.out = Path(out_dir or self.state["out_dir"])
+        self.out_root = out_root
+        self.out = Path(out_dir) if out_dir else result_path(self.state, out_root, self.state["out_dir"])
         m = self.state.get("models") or {}
         if "write" not in m and "claude" in m:                  # 엔진 고르기 전 run(엔진 이름 키) → 역할 키. 이어 하기에서 저장된다
             c, x = m["claude"], m.get("codex")
@@ -671,12 +676,18 @@ class Run:
 
     def check_artifacts(self):
         """기록한 산출물, 실행 입력 파일(state input_files: PDF·원래 노트 등), 최종 산출물(state output_files: Outputs의
-        최종 노트·보고서)이 그대로인지 확인한다.
-        다르면 아무것도 고치지 않고 integrity로 멈춘다(증거 보존)."""
+        최종 노트·보고서)이 그대로인지 확인한다. 최종 산출물은 지금 결과 폴더에서 찾는다(result_path, 입력 파일은 기록 그대로).
+        다르거나 결과 위치를 해석할 수 없거나 링크면 아무것도 고치지 않고 integrity로 멈춘다(증거 보존)."""
         bad = [f"{r}({'없음' if not self.p(r).exists() else '해시 다름'})"
                for r, h in (self.state.get("artifacts") or {}).items() if not self.p(r).exists() or sha(self.p(r)) != h]
+        outs = []
+        for f in self.state.get("output_files") or []:
+            try:
+                outs.append(f | {"path": str(result_path(self.state, self.out_root, f["path"]))})
+            except ValueError as e:
+                bad.append(f"{f.get('label')}({e})")
         bad += [f"{f['label']} {f['path']}({'없음' if not Path(f['path']).exists() else '해시 다름'})"
-                for f in (self.state.get("input_files") or []) + (self.state.get("output_files") or [])
+                for f in (self.state.get("input_files") or []) + outs
                 if not Path(f["path"]).exists() or sha(f["path"]) != f["sha256"]]
         if bad:
             raise StageError("integrity", "실행 입력·완료 단계 산출물이 기록과 다르다(실행을 이어 할 수 없다. 새 run으로 다시 실행): "
@@ -3115,7 +3126,10 @@ def ask_pages(pdf, tmp):
 
 def ask_context_run(kind, run_id, citekey, runs_root=None):
     """참고 자료 run(kind = explain | translate) → (파일 경로, run-id, 경고). run_id가 있으면 그 run만, 없으면 그 citekey의
-    가장 최근 통과 run. 통과(passed)·같은 citekey·state output_files 해시 일치·링크 아님·크기 상한일 때만 쓴다(읽기만)."""
+    가장 최근 통과 run. 통과(passed)·같은 citekey·state output_files 해시 일치·링크 아님·크기 상한일 때만 쓴다(읽기만).
+    결과 파일은 지금 결과 폴더에서 찾는다(result_path; 시험 기록(runs_root를 준 경우)은 기록 out_dir의 부모). 자동 선택에서 통과 run이 없으면
+    경고 없이 None, 통과 run은 있는데 못 쓰면(없음·해시·링크·해석 불가) 그 이유를 경고로 돌려준다(더 오래된 run을 썼어도)."""
+    results = None if runs_root else OUT_RUNS
     runs_root = Path(runs_root or RUNS)
     suffix, label, name = ((EXPLAIN_SUFFIX, "해설 노트", f"{citekey}-explain.md") if kind == "explain" else
                            (TRANSLATE_SUFFIX, "번역 JSON", f"{citekey}-ko.json"))
@@ -3125,29 +3139,28 @@ def ask_context_run(kind, run_id, citekey, runs_root=None):
     else:
         cands = sorted((p.name for p in runs_root.glob(f"*-{citekey}{suffix}")
                         if catalog_run_id(p.name) and p.name[16:] == citekey + suffix), reverse=True)
-    why = None
+    whys = []
     for rid in cands:
-        why = None
         try:
             if not catalog_run_id(rid) or rid[16:] != citekey + suffix:
                 raise ValueError("run-id가 이 논문의 run이 아니다")
             st = json.loads((runs_root / rid / "state.json").read_text("utf-8"))
             if st.get("command") != kind or st.get("citekey") != citekey or st.get("status") != "passed":
+                if not run_id:
+                    continue                                    # 자동 선택: 통과 run이 아니면 후보가 아니다
                 raise ValueError("통과한 run이 아니다")
             f = next((x for x in st.get("output_files") or [] if isinstance(x, dict) and x.get("label") == label), None)
-            p = Path(str((f or {}).get("path") or ""))
-            if not f or p.name != name or p.parent != Path(str(st.get("out_dir"))):
+            if not f or Path(str(f.get("path"))).name != name:
                 raise ValueError("결과 파일 기록이 없다")
+            p = result_path(st, results, f.get("path"))
             if paper_os.is_link(p) or not p.is_file() or p.stat().st_size > ASK_LIMITS["max_context_file_bytes"]:
                 raise ValueError("결과 파일이 없거나 링크이거나 너무 크다")
             if sha(p) != f.get("sha256"):
                 raise ValueError("결과 파일 해시가 기록과 다르다")
-            return p, rid, None
+            return p, rid, (f"최근 {what} run {len(whys)}개를 쓰지 못해 {rid}를 쓴다 — {'; '.join(whys[:3])}" if whys else None)
         except (OSError, ValueError, TypeError, AttributeError) as e:
-            why = f"{rid}: {e}"
-            if not run_id:
-                continue
-    return None, None, (f"{what} run을 쓰지 못해 {what} 없이 답한다 — {why}" if run_id and why else None)
+            whys.append(f"{rid}: {e}")
+    return None, None, (f"{what} run을 쓰지 못해 {what} 없이 답한다 — {'; '.join(whys[:3])}" if whys else None)
 
 
 def _ask_cap(text, cap):
@@ -4938,10 +4951,11 @@ def start_verify(note, args, runs_root=None, out_root=None):
     if not fm or fm.get("type") != "source" or not fm.get("citekey"):
         raise SystemExit(f"문헌노트(type: source, citekey)가 아님: {note}")
     ck = fm["citekey"]
-    pdf = Path(str(fm.get("pdf") or ""))
-    pdf = pdf if pdf.is_absolute() else LIBRARY / pdf
-    if not pdf.is_file():
-        raise SystemExit(f"노트 frontmatter pdf 파일 없음: {pdf}")
+    if not fm.get("pdf"):
+        raise SystemExit(f"노트 frontmatter pdf 값이 비어 있음: {note}")
+    pdf, tried = note_pdf(fm["pdf"], LIBRARY, PAPERS)
+    if pdf is None:
+        raise SystemExit("노트 frontmatter pdf 파일 없음. 찾아본 자리: " + " · ".join(map(str, tried)))
     inputs = {"given": str(note), "note": str(note), "note_sha256": sha(note), "pdf": str(pdf), "pdf_rel": rel(pdf),
               "pdf_sha256": sha(pdf), "registry": registry_entry(ck)}
     return create_run("verify", ck, inputs, opts_of(args), runs_root, out_root)
@@ -5073,12 +5087,21 @@ def main(argv=None):
             root = Path(args.runs_dir).expanduser().resolve()
         if not (root / args.run_id / "state.json").exists():
             raise SystemExit(f"실행 기록 없음: {root / args.run_id}")
-        run = Run(root / args.run_id)
+        try:
+            run = Run(root / args.run_id, out_root=None if args.runs_dir else OUT_RUNS)   # 결과 폴더를 옮겼으면 새 자리에 이어 쓴다
+        except ValueError as e:
+            raise SystemExit(f"이어 할 수 없다(기록을 고치지 않음): {e}")
         if args.runs_dir and run.state.get("command") != "translate":
             raise SystemExit("--runs-dir은 translate run에만 쓴다")
         if args.runs_dir:
             trust_dirs(run.dir, run.out)
         if run.state["status"] in ("verified", "needs-fix", "passed"):
+            try:
+                run.check_artifacts()                         # 모델은 다시 부르지 않지만 끝난 결과가 지금 결과 폴더에 그대로인지 확인(기록은 고치지 않음)
+            except StageError as e:
+                print_json({"run_id": args.run_id, "status": run.state["status"], "failure": {"stage": "resume", "code": e.code, "detail": e.detail},
+                            "note": "끝난 실행이지만 결과가 기록과 다르다(다시 하지 않음)"})
+                return 2
             print_json({"run_id": args.run_id, "status": run.state["status"], "note": "이미 끝난 실행이다(다시 하지 않음)"})
             return 0 if run.state["status"] in ("verified", "passed") else 1
         return execute(run)
