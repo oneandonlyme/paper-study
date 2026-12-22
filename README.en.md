@@ -31,6 +31,6 @@ cd paper-study
 
 The app runs on your Mac at http://127.0.0.1:8765/ and keeps PDFs and results there. The paper's text and your questions are sent to the AI service you sign in to; the related-papers tab sends titles, DOIs and search terms to OpenAlex. It has no login by default, so use it only on a computer you do not share.
 
-[Manual (Korean)](docs/manual.md) · [Accounts, terms and data (Korean)](docs/manual.md#계정과-약관) · [Security](SECURITY.md) · License: [AGPL-3.0-only](LICENSE)
+[Architecture](docs/architecture.en.md) · [Manual (Korean)](docs/manual.md) · [Accounts, terms and data (Korean)](docs/manual.md#계정과-약관) · [Security](SECURITY.md) · License: [AGPL-3.0-only](LICENSE)
 
 If this helps you, a ⭐ is appreciated.

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 312" width="640" height="312" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', 'Noto Sans KR', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title id="t">How one paper is processed</title><desc id="d">Six steps from uploading the PDF to reading it in the browser</desc>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1.5 L9 5 L1 8.5 Z" fill="#8b949e"/></marker></defs>
+<rect x="0.5" y="0.5" width="639" height="311" rx="16" fill="#0d1117" stroke="#30363d"/>
+<clipPath id="c1"><rect x="20" y="22" width="190" height="108" rx="10"/></clipPath><rect x="20" y="22" width="190" height="108" rx="10" fill="#161b22" stroke="#30363d"/><rect x="20" y="22" width="5" height="108" fill="#58a6ff" clip-path="url(#c1)"/>
+<text x="38" y="46" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">1  Upload the PDF</text>
+<text x="38" y="66" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">Saved in the library</text>
+<text x="38" y="84" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">folder; you confirm a</text>
+<text x="38" y="102" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">citekey (file nickname)</text>
+<clipPath id="c2"><rect x="225" y="22" width="190" height="108" rx="10"/></clipPath><rect x="225" y="22" width="190" height="108" rx="10" fill="#161b22" stroke="#30363d"/><rect x="225" y="22" width="5" height="108" fill="#3fb950" clip-path="url(#c2)"/>
+<text x="243" y="46" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">2  Preprocess</text>
+<text x="243" y="66" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">Extract text per page</text>
+<text x="243" y="84" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">(PDF physical pages)</text>
+<text x="243" y="102" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">Re-split translation</text>
+<text x="243" y="120" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">paragraphs · no model</text>
+<clipPath id="c3"><rect x="430" y="22" width="190" height="108" rx="10"/></clipPath><rect x="430" y="22" width="190" height="108" rx="10" fill="#161b22" stroke="#30363d"/><rect x="430" y="22" width="5" height="108" fill="#3fb950" clip-path="url(#c3)"/>
+<text x="448" y="46" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">3  Write · check</text>
+<text x="448" y="66" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">Explanation or</text>
+<text x="448" y="84" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">translation (Claude)</text>
+<text x="448" y="102" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">Code checks format and</text>
+<text x="448" y="120" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">numbers; retries once</text>
+<clipPath id="c4"><rect x="20" y="182" width="190" height="108" rx="10"/></clipPath><rect x="20" y="182" width="190" height="108" rx="10" fill="#161b22" stroke="#30363d" stroke-dasharray="5 4"/><rect x="20" y="182" width="5" height="108" fill="#bc8cff" clip-path="url(#c4)"/>
+<text x="38" y="206" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">4  Cross-check</text>
+<text x="38" y="226" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">Optional, reading notes</text>
+<text x="38" y="244" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">only: another engine</text>
+<text x="38" y="262" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">compares with the</text>
+<text x="38" y="280" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">paper text alone</text>
+<clipPath id="c5"><rect x="225" y="182" width="190" height="108" rx="10"/></clipPath><rect x="225" y="182" width="190" height="108" rx="10" fill="#161b22" stroke="#30363d"/><rect x="225" y="182" width="5" height="108" fill="#d29922" clip-path="url(#c5)"/>
+<text x="243" y="206" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">5  Save</text>
+<text x="243" y="226" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">Results that pass are</text>
+<text x="243" y="244" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">saved in the library</text>
+<clipPath id="c6"><rect x="430" y="182" width="190" height="108" rx="10"/></clipPath><rect x="430" y="182" width="190" height="108" rx="10" fill="#161b22" stroke="#30363d"/><rect x="430" y="182" width="5" height="108" fill="#58a6ff" clip-path="url(#c6)"/>
+<text x="448" y="206" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">6  Read</text>
+<text x="448" y="226" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">Click [사실-p.N] in the</text>
+<text x="448" y="244" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">browser and the PDF</text>
+<text x="448" y="262" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">jumps to that page</text>
+<path d="M210 76.0 H225" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M415 76.0 H430" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M210 236.0 H225" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M415 236.0 H430" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M525.0 130 V152 H115.0 V182" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M320.0 152 V182" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<text x="125.0" y="147" font-size="12" font-weight="400" fill="#8b949e" text-anchor="start">reading note</text>
+<text x="330.0" y="147" font-size="12" font-weight="400" fill="#8b949e" text-anchor="start">explanations, translations skip 4</text>
+
+</svg>

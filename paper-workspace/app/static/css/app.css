@@ -187,7 +187,7 @@ code, .mono { font-family: var(--mono); font-size: .88em; }
 .p-jobs { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 4px; }
 .papers-foot { margin: 8px 0 0; }
 .p-read { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; }
-.btn[data-read][aria-pressed="true"], #readBtn[aria-pressed="true"] { color: var(--ok); border-color: var(--ok); background: var(--ok-fill); }
+.btn[data-read][aria-pressed="true"], #readBtn[aria-pressed="true"], #trFollow[aria-pressed="true"] { color: var(--ok); border-color: var(--ok); background: var(--ok-fill); }
 .p-suggest, .p-readnote, .read-hint { color: var(--warn); overflow-wrap: anywhere; }
 .p-readnote { margin: 0 0 8px; }
 

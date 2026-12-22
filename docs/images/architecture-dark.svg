@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 596" width="640" height="596" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', 'Noto Sans KR', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title id="t">논문 작업공간 구성도</title><desc id="d">브라우저, 웹 서버, 실행기, 자료 폴더, AI 엔진 CLI, OpenAlex의 관계</desc>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1.5 L9 5 L1 8.5 Z" fill="#8b949e"/></marker></defs>
+<rect x="0.5" y="0.5" width="639" height="595" rx="16" fill="#0d1117" stroke="#30363d"/>
+<clipPath id="c1"><rect x="20" y="16" width="310" height="84" rx="10"/></clipPath><rect x="20" y="16" width="310" height="84" rx="10" fill="#161b22" stroke="#30363d"/><rect x="20" y="16" width="5" height="84" fill="#58a6ff" clip-path="url(#c1)"/>
+<text x="38" y="40" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">브라우저</text>
+<text x="38" y="60" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">PDF · 해설 · 번역 · 조교 · 튜터</text>
+<text x="38" y="78" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">이 컴퓨터 · 선택: 같은 Wi-Fi의 휴대폰</text>
+<clipPath id="c2"><rect x="350" y="16" width="270" height="84" rx="10"/></clipPath><rect x="350" y="16" width="270" height="84" rx="10" fill="#161b22" stroke="#30363d"/><rect x="350" y="16" width="5" height="84" fill="#ff7b72" clip-path="url(#c2)"/>
+<text x="368" y="40" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">OpenAlex</text>
+<text x="368" y="60" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">연관 논문 탭이 조회</text>
+<text x="368" y="78" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">제목 · DOI · 검색어만 보냄</text>
+<clipPath id="c3"><rect x="10" y="124" width="620" height="248" rx="12"/></clipPath><rect x="10" y="124" width="620" height="248" rx="12" fill="#3fb950" fill-opacity="0.1" stroke="#3fb950" stroke-opacity="0.4"/><rect x="10" y="124" width="5" height="248" fill="#3fb950" clip-path="url(#c3)"/>
+<text x="30" y="147" font-size="13" font-weight="700" fill="#3fb950" text-anchor="start">내 컴퓨터 · 코드</text>
+<clipPath id="c4"><rect x="30" y="160" width="580" height="76" rx="10"/></clipPath><rect x="30" y="160" width="580" height="76" rx="10" fill="#161b22" stroke="#30363d"/><rect x="30" y="160" width="5" height="76" fill="#3fb950" clip-path="url(#c4)"/>
+<text x="48" y="184" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">웹 서버 · paper-workspace</text>
+<text x="48" y="204" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">127.0.0.1:8765 · 작업은 한 번에 1개</text>
+<text x="48" y="222" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">--lan을 켜면 같은 Wi-Fi에서 로그인 후 열림</text>
+<clipPath id="c5"><rect x="30" y="276" width="300" height="76" rx="10"/></clipPath><rect x="30" y="276" width="300" height="76" rx="10" fill="#161b22" stroke="#30363d"/><rect x="30" y="276" width="5" height="76" fill="#3fb950" clip-path="url(#c5)"/>
+<text x="48" y="300" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">실행기 · paper-pipeline</text>
+<text x="48" y="320" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">paper-run · 지시문 · 기계 점검</text>
+<clipPath id="c6"><rect x="370" y="276" width="240" height="76" rx="10"/></clipPath><rect x="370" y="276" width="240" height="76" rx="10" fill="#161b22" stroke="#30363d"/><rect x="370" y="276" width="5" height="76" fill="#d29922" clip-path="url(#c6)"/>
+<text x="388" y="300" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">자료 폴더 · library/</text>
+<text x="388" y="320" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">PDF · 결과 · 기록 · 설정</text>
+<text x="388" y="338" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">git에 들어가지 않음</text>
+<clipPath id="c7"><rect x="10" y="412" width="620" height="134" rx="12"/></clipPath><rect x="10" y="412" width="620" height="134" rx="12" fill="#bc8cff" fill-opacity="0.1" stroke="#bc8cff" stroke-opacity="0.4"/><rect x="10" y="412" width="5" height="134" fill="#bc8cff" clip-path="url(#c7)"/>
+<text x="30" y="435" font-size="13" font-weight="700" fill="#bc8cff" text-anchor="start">AI 엔진 CLI · 각자 설치·로그인한 계정</text>
+<clipPath id="c8"><rect x="30.0" y="448" width="185.3" height="80" rx="10"/></clipPath><rect x="30.0" y="448" width="185.3" height="80" rx="10" fill="#161b22" stroke="#30363d"/><rect x="30.0" y="448" width="5" height="80" fill="#bc8cff" clip-path="url(#c8)"/>
+<text x="48.0" y="472" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">Claude Code</text>
+<text x="48.0" y="492" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">작성 (기본)</text>
+<clipPath id="c9"><rect x="227.3" y="448" width="185.3" height="80" rx="10"/></clipPath><rect x="227.3" y="448" width="185.3" height="80" rx="10" fill="#161b22" stroke="#30363d"/><rect x="227.3" y="448" width="5" height="80" fill="#bc8cff" clip-path="url(#c9)"/>
+<text x="245.3" y="472" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">Codex</text>
+<text x="245.3" y="492" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">독립 검증 (선택)</text>
+<clipPath id="c10"><rect x="424.7" y="448" width="185.3" height="80" rx="10"/></clipPath><rect x="424.7" y="448" width="185.3" height="80" rx="10" fill="#161b22" stroke="#30363d"/><rect x="424.7" y="448" width="5" height="80" fill="#bc8cff" clip-path="url(#c10)"/>
+<text x="442.7" y="472" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">agy · Gemini</text>
+<text x="442.7" y="492" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">대체 엔진 (선택)</text>
+<text x="442.7" y="510" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">기본 꺼짐</text>
+<path d="M300 100 V160" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)" marker-start="url(#ah)"/>
+<path d="M540 160 V100" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<text x="550" y="138" font-size="12" font-weight="400" fill="#8b949e" text-anchor="start">조회</text>
+<path d="M180 236 V276" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<text x="190" y="261" font-size="12" font-weight="400" fill="#8b949e" text-anchor="start">하위 프로세스로 실행</text>
+<path d="M490 236 V276" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)" marker-start="url(#ah)"/>
+<text x="500" y="261" font-size="12" font-weight="400" fill="#8b949e" text-anchor="start">읽기·쓰기</text>
+<path d="M330 314 H370" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)" marker-start="url(#ah)"/>
+<path d="M180 352 V412" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<text x="190" y="397" font-size="12" font-weight="400" fill="#8b949e" text-anchor="start">프롬프트·원문</text>
+<rect x="24" y="564" width="12" height="12" rx="3" fill="#58a6ff"/>
+<text x="42" y="575" font-size="12" font-weight="400" fill="#8b949e" text-anchor="start">들어오는 길</text>
+<rect x="148" y="564" width="12" height="12" rx="3" fill="#3fb950"/>
+<text x="166" y="575" font-size="12" font-weight="400" fill="#8b949e" text-anchor="start">코드</text>
+<rect x="272" y="564" width="12" height="12" rx="3" fill="#d29922"/>
+<text x="290" y="575" font-size="12" font-weight="400" fill="#8b949e" text-anchor="start">내 자료</text>
+<rect x="396" y="564" width="12" height="12" rx="3" fill="#bc8cff"/>
+<text x="414" y="575" font-size="12" font-weight="400" fill="#8b949e" text-anchor="start">AI 엔진</text>
+<rect x="520" y="564" width="12" height="12" rx="3" fill="#ff7b72"/>
+<text x="538" y="575" font-size="12" font-weight="400" fill="#8b949e" text-anchor="start">외부 조회</text>
+</svg>

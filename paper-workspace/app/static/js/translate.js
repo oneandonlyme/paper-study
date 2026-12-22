@@ -1,10 +1,10 @@
-// 번역 탭: 원문·번역 나란히 / 번역만, 문단을 누르면 왼쪽 PDF가 그 쪽으로 간다.
+// 번역 탭: 원문·번역 나란히 / 번역만, 문단을 누르거나 번역이 다음 쪽으로 넘어가면 왼쪽 PDF가 그 쪽으로 간다.
 // 번역 생성은 기존 작업 실행기(한 번에 1건, 취소 가능)를 쓰고 덩어리 진행(n/N)을 보여 준다. 중단·실패한 run은 이어 한다.
 // 서버 JSON의 글(원문·번역·용어)은 모두 textContent로만 넣는다(HTML로 해석하지 않는다, 링크도 만들지 않는다).
 import { getJSON, postJSON, fmtTime, elapsed, RUN_LABEL } from "./common.js";
 import { el, badge, genFlow } from "./genflow.js";
-import { PHONE_QUERY } from "./view.js";
-import { trackPos } from "./pos.js";
+import { PHONE_QUERY, NARROW_QUERY } from "./view.js";
+import { trackPos, anchorAt } from "./pos.js";
 
 const $ = (id) => document.getElementById(id);
 const KIND_LABEL = {
@@ -18,7 +18,7 @@ export function trModeFor(saved, phone) {
   return saved === "ko" || saved === "pair" ? saved : (phone ? "ko" : "pair");
 }
 
-export function initTranslate({ citekey, detail, goToPage, ask }) {
+export function initTranslate({ citekey, detail, goToPage, followPage = () => {}, ask }) {
   const st = {
     detail, runId: null, mode: "pair", job: null, timer: null, loading: false, posting: false, hold: false,
     openSrc: new Set(),                                       // 번역만 볼 때 원문을 펼친 문단(이 화면을 닫을 때까지)
@@ -69,11 +69,62 @@ export function initTranslate({ citekey, detail, goToPage, ask }) {
   }));
   applyMode();
 
+  // ── 번역 → PDF 쪽 따라가기(한 방향) ──
+  // 번역 맨 위 문단의 쪽이 지난번 맞춘 쪽(lastPage)과 달라졌을 때만 PDF를 그 쪽으로 보낸다. 같은 쪽 안에서는 PDF를 건드리지 않아 직접 옮긴 PDF 자리를 지킨다.
+  // 넓은 화면: 사용자가 밀어 생긴 스크롤이 멈춘 뒤(여러 쪽을 지나가도 마지막 쪽으로 한 번). 글자 크기·창 크기·읽던 위치 복원이 만든 스크롤은 사용자 입력이 없어 무시한다.
+  // 좁은 화면(본문·번역이 따로 보임): PDF가 안 보이므로 "PDF" 단추를 누르는 순간 맞춘다. "PDF 함께 넘기기" 단추(pw.trFollow, 모든 논문 공통)로 끈다.
+  let lastPage = null, follow = true;
+  try { follow = localStorage.getItem("pw.trFollow") !== "off"; } catch { /* 저장소를 못 쓰면 켜짐 */ }
+  const narrow = matchMedia(NARROW_QUERY);
+  function pageNow() {                                          // 번역 맨 위 문단의 쪽(번역 탭이 숨어 있거나 문단이 없으면 0)
+    if (!$("trScroll").clientHeight) return 0;
+    const row = anchorAt($("trScroll"), "#trDoc .tr-row[data-id]")?.el
+      || [...$("trDoc").querySelectorAll(".tr-row[data-id]")].find((r) => r.getClientRects().length);
+    return row ? Number(row.dataset.page) || 0 : 0;
+  }
+  function newPage() {                                          // 바뀐 쪽(없으면 0). 알아낸 쪽을 지난번 맞춘 쪽으로 적는다
+    const n = follow ? pageNow() : 0;
+    return n && n !== lastPage ? (lastPage = n) : 0;
+  }
+  let lastInput = -Infinity, lastUser = -Infinity, settle = 0, later = 0;
+  const userInput = () => { lastInput = performance.now(); };
+  for (const ev of ["wheel", "touchstart", "touchmove", "keydown", "pointerdown"]) $("trScroll").addEventListener(ev, userInput, { passive: true, capture: true });
+  $("trScroll").addEventListener("scroll", () => {
+    const now = performance.now();
+    if (now - lastInput > 800 && now - lastUser > 200) return;  // 사용자가 민 스크롤(관성·스크롤바 끌기 포함)만
+    lastUser = now;
+    clearTimeout(settle);
+    settle = setTimeout(() => { const n = narrow.matches ? 0 : newPage(); if (n) followPage(n); }, 200);
+  }, { passive: true });
+  $("viewSwitch").addEventListener("click", (e) => {            // view.js가 칸을 바꾸기 전에(번역 칸이 아직 보일 때) 재고, PDF 칸이 보인 뒤에 옮긴다
+    const n = narrow.matches && e.target.closest('button[data-view="pdf"]') ? newPage() : 0;
+    if (n) later = setTimeout(() => { if (follow) followPage(n); });
+  }, true);
+
+  const followBtn = $("trFollow");
+  function drawFollow() {
+    followBtn.setAttribute("aria-pressed", String(follow));
+    followBtn.textContent = follow ? "✓ PDF 함께 넘기기" : "PDF 함께 넘기기";
+  }
+  followBtn.addEventListener("click", () => {
+    follow = !follow;
+    try { localStorage.setItem("pw.trFollow", follow ? "on" : "off"); } catch { /* 이번 화면에만 적용 */ }
+    drawFollow();
+    if (!follow) {                                              // 끄는 순간 PDF는 움직이지 않고 예약된 이동도 취소한다
+      clearTimeout(settle); clearTimeout(later); followPage(0);
+      return;
+    }
+    const n = pageNow();                                        // 다시 켜면 지금 읽는 쪽으로 바로 한 번(이미 그 쪽이면 followPage가 그대로 둔다)
+    if (narrow.matches || !n) lastPage = null;                  // PDF가 안 보이는 좁은 화면은 다음에 PDF로 바꿀 때 맞춘다
+    else followPage(lastPage = n);
+  });
+  drawFollow();
+
   // ── 문단 → PDF 쪽 ──
   function activate(row) {
     document.querySelectorAll("#trDoc .tr-row.active").forEach((r) => r.classList.remove("active"));
     row.classList.add("active");
-    goToPage(Number(row.dataset.page));
+    goToPage(lastPage = Number(row.dataset.page));
   }
   function toggleSrc(row, btn) {
     const on = row.classList.toggle("show-src");
@@ -88,7 +139,7 @@ export function initTranslate({ citekey, detail, goToPage, ask }) {
     const row = e.target.closest(".tr-row[data-page]");
     if (row && !window.getSelection()?.toString()) activate(row);   // 글을 고르는 중이면 쪽을 옮기지 않는다
     const pg = e.target.closest("button.tr-page[data-page]");
-    if (pg) goToPage(Number(pg.dataset.page));
+    if (pg) goToPage(lastPage = Number(pg.dataset.page));
   });
   $("trDoc").addEventListener("keydown", (e) => {
     if (e.target.closest("button.tr-orig")) return;                         // 단추의 Enter·Space는 단추가 처리한다
@@ -134,7 +185,7 @@ export function initTranslate({ citekey, detail, goToPage, ask }) {
     if (d.run?.source && d.run.source !== "pipeline") meta.append(badge(`시험 기록(${d.run.source})`, "warn"));
     head.append(meta);
     const legend = el("p", "legend");
-    legend.append(el("span", null, "문단을 누르면 왼쪽 PDF가 그 쪽으로 갑니다. 그림·표 안 글자와 깨진 수식은 [원문 p.N 참조], 참고문헌·머리말·꼬리말은 번역하지 않고 원문만 둡니다. 점검은 글자 대조뿐이라 뜻·조건은 원문과 대조해 확인합니다."));
+    legend.append(el("span", null, "문단을 누르거나 번역이 다음 쪽으로 넘어가면 왼쪽 PDF가 그 쪽으로 갑니다(휴대폰은 PDF로 바꿀 때). 그림·표 안 글자와 깨진 수식은 [원문 p.N 참조], 참고문헌·머리말·꼬리말은 번역하지 않고 원문만 둡니다. 점검은 글자 대조뿐이라 뜻·조건은 원문과 대조해 확인합니다."));
     head.append(legend);
     const order = d.reading_order || {};
     if ((order.reordered_pages || []).length) {
@@ -311,6 +362,6 @@ export function initTranslate({ citekey, detail, goToPage, ask }) {
   const first = st.detail.default_translation;
   if (first) loadRun(first);
   else flow.renderEmpty();
-  $("trGen").hidden = !st.detail.pdf_available;
+  $("trGen").hidden = followBtn.hidden = !st.detail.pdf_available;   // PDF가 없으면 둘 다 보이지 않는다
   flow.poll();
 }

@@ -21,6 +21,7 @@ const params = new URLSearchParams(location.search);
 let viewer = null;
 let pdfReady = false;
 let pendingPage = null;
+let pendingFollow = false;                                   // 기다리는 쪽이 번역을 따라가려던 것이다(끄면 취소한다)
 let hashJump = false;                                        // 주소의 #page=N으로 열었다(좁은 화면은 PDF 그 쪽을 먼저 보인다)
 const hashPage = Number((location.hash.match(/page=(\d+)/) || [])[1]);
 if (hashPage > 0) { pendingPage = hashPage; hashJump = true; }
@@ -50,6 +51,7 @@ function setupViewer() {
       goToPage(pendingPage, true);                           // 기다리던 이동: 그사이 노트로 돌아갔으면 다시 바꾸지 않는다
       pendingPage = null;
     }
+    pendingFollow = false;
   });
   eventBus.on("pagechanging", (e) => { $("pageNum").value = e.pageNumber; });
   eventBus.on("scalechanging", (e) => { $("zoomLabel").textContent = `${Math.round(e.scale * 100)}%`; });
@@ -84,7 +86,7 @@ async function loadPdf(url) {
 
 function goToPage(n, waited = false) {
   if (!waited) { pane.jump(); hashJump = false; }            // 좁은 화면에서 노트를 보던 중이면 PDF로 바꾼다
-  if (!pdfReady) { pendingPage = n; return; }
+  if (!pdfReady) { pendingPage = n; pendingFollow = false; return; }
   if (!(n >= 1 && n <= viewer.pagesCount)) return;
   viewer.currentPageNumber = n;
   history.replaceState(null, "", `${location.pathname}${location.search}#page=${n}`);
@@ -93,6 +95,21 @@ function goToPage(n, waited = false) {
     div.classList.add("flash");
     setTimeout(() => div.classList.remove("flash"), 900);
   }
+}
+
+// 번역을 읽다가 쪽이 바뀌었을 때 PDF를 그 쪽으로 따라가게 한다(translate.js). 누른 이동(goToPage)과 달리 쪽 번호 칸·깜박임·주소는 건드리지 않고,
+// 이미 그 쪽이면 움직이지 않으며, 주소의 #page=N으로 열려고 기다리는 중이면 그것을 덮어쓰지 않는다. 열리는 중이면 마지막 쪽으로 열릴 때 한 번 간다.
+// n이 0이면 기다리던 따라가기만 취소한다(번역 "PDF 함께 넘기기"를 끌 때).
+function followPage(n) {
+  if (!pdfReady) {
+    if (!n) { if (pendingFollow) { pendingPage = null; pendingFollow = false; } }
+    else if (!hashJump) { pendingPage = n; pendingFollow = true; }
+    return;
+  }
+  if (!(n >= 1 && n <= viewer.pagesCount) || viewer.currentPageNumber === n) return;
+  const left = $("pdfScroll").scrollLeft;                    // PDF.js는 쪽을 옮길 때 가로 위치를 쪽 왼쪽 끝으로 되돌린다: 확대해서 옆으로 밀어 둔 자리는 지킨다
+  viewer.currentPageNumber = n;
+  $("pdfScroll").scrollLeft = left;
 }
 
 $("prev").addEventListener("click", () => pdfReady && goToPage(viewer.currentPageNumber - 1));
@@ -378,7 +395,7 @@ async function main() {
   document.title = `${detail.title} · 논문 작업공간`;
   setupRead(detail.citekey);                                   // 기다리지 않는다(느리거나 실패해도 보기를 막지 않음)
   $("title").innerHTML = `${esc(detail.title)}<span class="ck">${esc(detail.citekey)}</span>`;
-  initTranslate({ citekey, detail, goToPage, ask: reader.ask });   // 번역 탭은 해설과 따로 동작한다
+  initTranslate({ citekey, detail, goToPage, followPage, ask: reader.ask });   // 번역 탭은 해설과 따로 동작한다
   initAssistant({ citekey, detail, goToPage });                // 조교 탭도 따로 동작한다
   initRelated({ citekey });                                    // 연관 논문 탭: 탭을 처음 볼 때 조회한다
   const cover = initCover({ citekey, panel: $("panelExplain"), cover: $("explainCover"), open: $("explainOpen"), toTutor: $("explainToTutor"), tutorTab: $("tabTutor") });

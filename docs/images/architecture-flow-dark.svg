@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 312" width="640" height="312" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', 'Noto Sans KR', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title id="t">논문 한 편이 처리되는 흐름</title><desc id="d">PDF 올리기부터 화면에서 읽기까지 6단계</desc>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1.5 L9 5 L1 8.5 Z" fill="#8b949e"/></marker></defs>
+<rect x="0.5" y="0.5" width="639" height="311" rx="16" fill="#0d1117" stroke="#30363d"/>
+<clipPath id="c1"><rect x="20" y="22" width="190" height="108" rx="10"/></clipPath><rect x="20" y="22" width="190" height="108" rx="10" fill="#161b22" stroke="#30363d"/><rect x="20" y="22" width="5" height="108" fill="#58a6ff" clip-path="url(#c1)"/>
+<text x="38" y="46" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">1  PDF 올리기</text>
+<text x="38" y="66" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">자료 폴더에 저장하고</text>
+<text x="38" y="84" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">citekey(파일 별명)를</text>
+<text x="38" y="102" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">정합니다</text>
+<clipPath id="c2"><rect x="225" y="22" width="190" height="108" rx="10"/></clipPath><rect x="225" y="22" width="190" height="108" rx="10" fill="#161b22" stroke="#30363d"/><rect x="225" y="22" width="5" height="108" fill="#3fb950" clip-path="url(#c2)"/>
+<text x="243" y="46" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">2  전처리</text>
+<text x="243" y="66" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">쪽별로 글을 추출</text>
+<text x="243" y="84" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">(PDF 물리 쪽 기준)</text>
+<text x="243" y="102" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">번역은 문단을 다시 나눔</text>
+<text x="243" y="120" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">모델을 부르지 않음</text>
+<clipPath id="c3"><rect x="430" y="22" width="190" height="108" rx="10"/></clipPath><rect x="430" y="22" width="190" height="108" rx="10" fill="#161b22" stroke="#30363d"/><rect x="430" y="22" width="5" height="108" fill="#3fb950" clip-path="url(#c3)"/>
+<text x="448" y="46" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">3  작성 · 점검</text>
+<text x="448" y="66" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">해설 또는 번역 작성</text>
+<text x="448" y="84" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">(기본 Claude)</text>
+<text x="448" y="102" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">코드가 형식·쪽·숫자 점검</text>
+<text x="448" y="120" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">오류면 한 번 다시</text>
+<clipPath id="c4"><rect x="20" y="182" width="190" height="108" rx="10"/></clipPath><rect x="20" y="182" width="190" height="108" rx="10" fill="#161b22" stroke="#30363d" stroke-dasharray="5 4"/><rect x="20" y="182" width="5" height="108" fill="#bc8cff" clip-path="url(#c4)"/>
+<text x="38" y="206" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">4  독립 검증 (선택)</text>
+<text x="38" y="226" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">독해 노트만</text>
+<text x="38" y="244" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">다른 엔진이 원문만</text>
+<text x="38" y="262" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">보고 대조합니다</text>
+<clipPath id="c5"><rect x="225" y="182" width="190" height="108" rx="10"/></clipPath><rect x="225" y="182" width="190" height="108" rx="10" fill="#161b22" stroke="#30363d"/><rect x="225" y="182" width="5" height="108" fill="#d29922" clip-path="url(#c5)"/>
+<text x="243" y="206" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">5  저장</text>
+<text x="243" y="226" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">점검을 통과한 결과를</text>
+<text x="243" y="244" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">자료 폴더에 저장</text>
+<clipPath id="c6"><rect x="430" y="182" width="190" height="108" rx="10"/></clipPath><rect x="430" y="182" width="190" height="108" rx="10" fill="#161b22" stroke="#30363d"/><rect x="430" y="182" width="5" height="108" fill="#58a6ff" clip-path="url(#c6)"/>
+<text x="448" y="206" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">6  화면에서 읽기</text>
+<text x="448" y="226" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">[사실-p.N]을 누르면</text>
+<text x="448" y="244" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">PDF가 그 쪽으로 이동</text>
+<path d="M210 76.0 H225" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M415 76.0 H430" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M210 236.0 H225" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M415 236.0 H430" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M525.0 130 V152 H115.0 V182" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M320.0 152 V182" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<text x="125.0" y="147" font-size="12" font-weight="400" fill="#8b949e" text-anchor="start">독해 노트</text>
+<text x="330.0" y="147" font-size="12" font-weight="400" fill="#8b949e" text-anchor="start">해설·번역은 4를 건너뜀</text>
+
+</svg>
