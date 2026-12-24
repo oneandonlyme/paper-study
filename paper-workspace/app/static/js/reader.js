@@ -1,5 +1,5 @@
 // 휴대폰 읽기 도구(해설·번역). 새 HTML을 만들지 않고 paper.html에 있는 요소의 속성·글자만 바꾼다(절 목록 단추는 textContent로만 만든다).
-//  - 본문 위에 뜬 "Aa" 단추 → 작은 시트(읽기 설정): 글자 크기·줄 간격(view.js)·번역 보기 방식(translate.js)·화면 색(theme.js). ⋯ 안의 단추와 같은 값을 쓴다.
+//  - 본문 위에 뜬 "Aa" 단추 → 작은 시트(읽기 설정): 글자 크기·줄 간격(view.js)·번역 보기 방식(translate.js)·해설 보기(keypoints.js)·화면 색(theme.js). ⋯ 안의 단추와 같은 값을 쓴다.
 //  - 해설 위의 얇은 "현재 절 ▾" 줄 → 시트에 절 목록(⋯ 안의 #tocSelect 선택 상자를 그대로 쓴다: 고르면 그 상자의 change 처리기가 그 절로 간다).
 // 넓은 화면에서는 이 단추·줄이 CSS로 숨어 있어 아무 일도 일어나지 않는다(app.css 휴대폰 막대와 같은 경계).
 //  - 시트는 "다시 생성" 확인 칸으로도 쓴다(ask, 모든 폭).
@@ -21,8 +21,10 @@ export function initReader() {
     if (which === "regen") box.setAttribute("aria-describedby", "regenText");     // 비용 안내를 화면 읽기 도구도 읽게
     else box.removeAttribute("aria-describedby");
     $("sheetTitle").textContent = title || (which === "aa" ? "읽기 설정" : "절로 가기");
-    if (which === "aa") $("aaModeRow").hidden = $("tabTranslate").getAttribute("aria-selected") !== "true";   // 번역 보기 방식은 번역 탭에서만
-    else if (which === "toc") fillToc();
+    if (which === "aa") {
+      $("aaModeRow").hidden = $("tabTranslate").getAttribute("aria-selected") !== "true";   // 번역 보기 방식은 번역 탭에서만
+      $("aaKpRow").hidden = $("tabExplain").getAttribute("aria-selected") !== "true" || !document.querySelector("#note .kp-seg");   // 핵심 표시가 있는 해설만
+    } else if (which === "toc") fillToc();
     sheet.classList.remove("instant");
     sheet.hidden = false;
     list.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });   // 보이게 된 뒤에 맞춘다

@@ -251,7 +251,7 @@ async function loadPapers() {
 
 const FAMILY = { explain: "해설", translate: "번역" };
 const family = (j) => (j.op === "translate" || j.op === "resume" ? "translate" : "explain");   // 서버 job_op·op_family와 같은 규칙
-const kindName = (j) => FAMILY[family(j)] + (j.op === "resume" ? "(이어 하기)" : "");
+const kindName = (j) => FAMILY[family(j)] + (j.op === "resume" ? "(이어 하기)" : j.op === "keypoints" ? "(핵심 표시)" : "");
 const isActive = (j) => j.status === "queued" || j.status === "running";
 const isBad = (j) => j.status === "failed" || j.status === "interrupted";
 const hasResult = (j) => j.status === "passed" && Boolean(j.note_run_id);

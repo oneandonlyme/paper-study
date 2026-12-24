@@ -1,0 +1,8 @@
+{
+  "1": "Toy Tutor Graphs: Scheduling Practice with Prerequisite Maps\nAbstract. Learners waste practice time on items they already know; we call this wasted practice.\nWe present a tutor that orders practice with a prerequisite graph.\nIt reduces wasted practice from 30% to 12%.",
+  "2": "1 Introduction. Learners often repeat items they already know.\nWe build a prerequisite graph with 40 skills and 120 edges, drawn by hand by subject experts.\nEach learner answers 5 items per session. Practice starts from the prerequisite skill with the lowest mastery,\nand the next skill opens when mastery passes a threshold.",
+  "3": "2 Study. We recruited 300 learners in 2 schools over 8 weeks. A pre-test measured the starting level.\nThe control group used a random schedule with the same item bank and the same number of items.\nHalf of the learners were assigned to each group. Teachers did not intervene during practice.",
+  "4": "3 Results. Post-test accuracy rose to 0.81 for the graph group and 0.72 for the control group (Table 2).\nTime on task fell by 15%. Learners spent the saved time on new skills.",
+  "5": "4 Ablation. Removing the graph lowers accuracy to 0.74. With a random order the gain nearly vanished.\nThe gain was largest for novices, at 0.12.",
+  "6": "5 Limitations. We studied only one subject. There is no long-term follow-up beyond 8 weeks.\nWe did not measure motivation. We suggest the method may transfer to other subjects."
+}

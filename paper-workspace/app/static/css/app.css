@@ -26,6 +26,7 @@
   --warn-fill: #fff5d9;
   --run: #2456d3;
   --run-fill: #e8eefc;
+  --mark: #ffe98a;                                           /* 해설 핵심 문장 밑칠(굵게와 함께 쓴다) */
   --shadow: 0 1px 2px rgba(20, 24, 31, .06), 0 2px 8px rgba(20, 24, 31, .04);
   --font: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -52,7 +53,7 @@
     --line: #2f343b; --line-2: #3d434b; --accent: #8fb0ff; --accent-ink: #a9c2ff; --on-accent: #0f1420;
     --fact: #8fb0ff; --fact-fill: #1f2b47; --interp: #f0b45c; --interp-fill: #33281a; --interp-ink: #e7c894;
     --bg-tag: #aab2be; --bg-fill: #2a2f36; --ok: #6fd39a; --ok-fill: #18301f; --bad: #ff8f86; --bad-fill: #3a1f1d;
-    --warn: #f0c35c; --warn-fill: #33291a; --run: #8fb0ff; --run-fill: #1f2b47;
+    --warn: #f0c35c; --warn-fill: #33291a; --run: #8fb0ff; --run-fill: #1f2b47; --mark: #6a5714;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3); color-scheme: dark;
   }
 }
@@ -61,7 +62,7 @@
   --line: #2f343b; --line-2: #3d434b; --accent: #8fb0ff; --accent-ink: #a9c2ff; --on-accent: #0f1420;
   --fact: #8fb0ff; --fact-fill: #1f2b47; --interp: #f0b45c; --interp-fill: #33281a; --interp-ink: #e7c894;
   --bg-tag: #aab2be; --bg-fill: #2a2f36; --ok: #6fd39a; --ok-fill: #18301f; --bad: #ff8f86; --bad-fill: #3a1f1d;
-  --warn: #f0c35c; --warn-fill: #33291a; --run: #8fb0ff; --run-fill: #1f2b47;
+  --warn: #f0c35c; --warn-fill: #33291a; --run: #8fb0ff; --run-fill: #1f2b47; --mark: #6a5714;
   --shadow: 0 1px 2px rgba(0, 0, 0, .3); color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -303,6 +304,7 @@ table.papers tr:last-child td { border-bottom: 0; }
 .note .math.block { overflow-x: auto; margin: 14px 0; text-align: center; }
 /* 긴 인라인 수식은 줄을 넘기지 않고 자기 칸 안에서만 가로로 스크롤한다(노트 칸 전체가 옆으로 밀리지 않게) */
 .note .math.inline { white-space: nowrap; display: inline-block; max-width: 100%; overflow-x: auto; overflow-y: hidden; vertical-align: bottom; }
+.note .math.double { display: block; width: fit-content; margin: 4px 0; }   /* 문장 안 $$…$$: 따로 줄(넘치면 그 안에서 밀기) */
 .note pre { overflow-x: auto; }
 .note .math.err { color: var(--bad); font-family: var(--mono); font-size: 13px; }
 
@@ -325,17 +327,40 @@ table.papers tr:last-child td { border-bottom: 0; }
 .note .ptag, .as-answer .ptag, .id-body .ptag { font-size: .72em; line-height: 1.6; }
 .note .legend .ptag { font-size: 11.5px; line-height: 18px; }
 
-/* 문장 구분 표시(켜면 해석·배경 문장이 사실 문장과 다른 색·밑줄로 보인다) */
-.note.show-sentences .sent-interp {
-  color: var(--interp-ink); text-decoration: underline dashed color-mix(in srgb, var(--interp) 55%, transparent);
-  text-decoration-thickness: 1px; text-underline-offset: 4px;
+/* 해설 탭(#note)만: 쪽 표시는 작은 밑줄 글자 "p.N"(누르면 PDF), [해석]·[배경]은 문장마다 작은 글자 표지(문장 자체는 꾸미지 않는다).
+   다른 탭(조교·마인드맵·튜터·아이디어·읽은 논문)의 칩 모양은 위 .ptag 그대로다 */
+#note .ptag { vertical-align: baseline; line-height: inherit; border: 0; background: none; border-radius: 3px; margin: 0 0 0 3px; padding: 0 3px; }
+#note .ptag-fact {
+  font-size: .74em; font-weight: 500; color: var(--muted); padding-right: 0;   /* 뒤 마침표·쉼표에 붙인다(누름 영역 ::after는 그대로) */
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px;
 }
-.note.show-sentences .sent-bg {
-  color: var(--muted); text-decoration: underline dotted color-mix(in srgb, var(--bg-tag) 60%, transparent);
-  text-underline-offset: 4px;
+@media (hover: hover) and (pointer: fine) { #note .ptag-fact:hover { background: var(--fact-fill); color: var(--fact); } }
+#note .ptag-fact.active { background: var(--fact-fill); color: var(--fact); box-shadow: none; }
+#note .ptag-fact.ptag-bad { color: var(--bad); background: none; text-decoration: line-through; }
+#note .ptag-interp, #note .ptag-bg { font-size: .74em; font-weight: 600; padding: 0; margin-left: 4px; }
+#note .ptag-interp { color: var(--interp); }
+#note .ptag-bg { color: var(--bg-tag); }
+#note .legend .ptag { font-size: 12px; }
+/* 핵심 문장: 노란 밑칠 + 굵게(색만으로 구별하지 않는다). 어두운 화면은 --mark가 어두운 노랑이다 */
+#note mark.kp, #note .legend mark { background: linear-gradient(transparent 52%, var(--mark) 52%); color: inherit; font-weight: 650;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.kp-card { background: color-mix(in srgb, var(--fact-fill) 55%, var(--surface)); border-radius: 14px; padding: 14px 16px 6px; margin: 4px 0 16px; }
+#note .kp-card .kp-title { font-size: .95em; margin: 0 0 10px; padding: 0; border: 0; }
+.kp-card dl { margin: 0; }
+.kp-card dt { font-size: 12.5px; font-weight: 700; color: var(--fact); }
+.kp-card dd { margin: 0 0 12px; font-size: .94em; line-height: 1.6; }
+.kp-lead { margin: 0 0 8px; font-size: .94em; }
+.kp-foot { margin: 0 0 10px; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.kp-act { margin: 0 0 10px; }
+.kp-card .form-msg { margin: 0 0 10px; }
+.kp-seg { display: flex; width: 100%; border-radius: 10px; margin: 0 0 4px; }
+.kp-seg button { flex: 1; min-height: 44px; height: auto; font-weight: 600; font-size: 14px; color: var(--ink); }
+.kp-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+#note.kp-only .kp-d, #note.kp-only .kp-x { display: none; }
+@media (min-width: 901px) {      /* 넓은 화면: 읽는 중에도 보기를 바꿀 수 있게 본문 위에 붙인다(휴대폰은 위 메뉴를 늘리지 않고 Aa 읽기 설정에서) */
+  #note .kp-seg { position: sticky; top: 0; z-index: 2; background: var(--surface); box-shadow: 0 0 0 4px var(--surface); }
+  #note:has(.kp-seg) > section { scroll-margin-top: 60px; }
 }
-.note.show-sentences tr.row-interp td { background: color-mix(in srgb, var(--interp-fill) 55%, transparent); }
-.note.show-sentences tr.row-bg td { background: color-mix(in srgb, var(--bg-fill) 60%, transparent); }
 
 /* 나의 메모(사용자 칸, 이번 단계는 보기만) */
 .memo-box {

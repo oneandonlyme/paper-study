@@ -287,7 +287,8 @@ class ExplainRunTest(unittest.TestCase):
         patches = [mock.patch.object(pr, k, v) for k, v in
                    (("RUNS", self.runs), ("OUT_RUNS", self.out), ("CACHE", cache), ("PAPERS", papers),
                     ("REGISTRY", t / "no-registry.json"), ("tool_versions", lambda: {}), ("call_claude", self.fake),
-                    ("EXPORT_DIR", self.vault), ("EXPORT_LOG", self.export_log))]
+                    ("EXPORT_DIR", self.vault), ("EXPORT_LOG", self.export_log), ("KEYPOINTS_DIR", cache / "keypoints"),
+                    ("auto_keypoints", lambda run: {"action": "skipped", "run_id": run.state["run_id"]}))]   # 해설 뒤 핵심 표시는 test_keypoints
         for p in patches:
             p.start()
             self.addCleanup(p.stop)

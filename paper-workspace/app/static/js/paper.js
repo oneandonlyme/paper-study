@@ -9,8 +9,9 @@ import { initMindmap } from "./mindmap.js";
 import { initRelated } from "./related.js";
 import { initTutor, initCover } from "./tutor.js";
 import { initPaneSwitch, initFontSize, initLineHeight, pinchZoom } from "./view.js";
-import { trackPos } from "./pos.js";
+import { trackPos, anchorAt } from "./pos.js";
 import { initReader, SECTION_SEL } from "./reader.js";
+import { kpHtml, hasKeys, initKeyView, kpJob } from "./keypoints.js";
 
 const $ = (id) => document.getElementById(id);
 const { pdfjsLib, pdfjsViewer } = globalThis;
@@ -30,6 +31,9 @@ initFontSize($("fontSize"), document.documentElement, [$("aaFs")]);   // 위 막
 initLineHeight([$("aaLh")]);
 const reader = initReader();
 const notePos = trackPos({ citekey, kind: "note", scroller: $("noteScroll"), sel: SECTION_SEL, idOf: (el) => el.id });
+const keyView = initKeyView({ note: $("note"), scroller: $("noteScroll") });
+let shownRun = null;                                         // 지금 보이는 해설 run(핵심 표시 만들기 대상)
+let exFlow = null;                                           // 해설 탭 작업 줄(해설 생성·핵심 표시 만들기 공용)
 pinchZoom($("pdfScroll"), () => (pdfReady ? viewer : null));
 
 // ── PDF ──
@@ -157,7 +161,7 @@ function renderNote(data) {
       return `<section id="${sec.id}"><h2>${esc(sec.heading)}</h2>
         <div class="memo-box"><strong>사용자 칸</strong> — AI는 채우지 않습니다. 이번 단계에서는 화면에서 편집하지 않으며 원본 노트 파일도 고치지 않습니다.${sec.empty ? "" : "<br>(파일에 내용이 있어 아래에 그대로 보입니다)" + sec.html}</div></section>`;
     }
-    return `<section id="${sec.id}"><h2>${esc(sec.heading)}</h2>${sec.html}</section>`;
+    return `<section id="${sec.id}"><h2>${esc(sec.heading.replace(/^\d+\.\s*/, ""))}</h2>${sec.html}</section>`;   // 절 번호는 목차에만
   }).join("");
   $("note").innerHTML = `
     <div class="note-head">
@@ -166,41 +170,54 @@ function renderNote(data) {
       <div class="note-info-body" id="noteInfoBody">
       <div class="meta-row">${metaBadges(data)}</div>
       <div class="legend">
-        <span><button type="button" class="ptag ptag-fact" tabindex="-1"><span class="ptag-k">사실</span>p.N</button> 원문 N쪽(누르면 PDF 이동)</span>
-        <span><span class="ptag ptag-interp">해석</span> AI의 풀이·평가</span>
+        <span><button type="button" class="ptag ptag-fact" tabindex="-1">p.N</button> 원문 N쪽 근거(누르면 PDF 이동)</span>
+        <span><span class="ptag ptag-interp">AI 해석</span> AI의 풀이·평가</span>
         <span><span class="ptag ptag-bg">배경</span> 논문 밖 일반 지식</span>
+        ${hasKeys(data.keypoints) ? '<span><mark class="kp">핵심 문장</mark> AI가 고른 핵심(노트 문장 그대로)</span>' : ""}
       </div>
       ${data.warnings.length ? `<ul class="warn-list">${data.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
       </div>
     </div>
+    ${kpHtml(data.keypoints)}
     ${data.preface_html || ""}
     ${sections}`;
   $("toc").innerHTML = data.sections.map((s) =>
     `<a href="#${s.id}" class="${s.memo ? "memo" : ""}">${esc(s.memo ? s.heading : s.heading.replace(/^(\d+)\.\s*/, "$1 "))}</a>`).join("");
   fillTocSelect(data.sections);
   renderMath($("note"));
+  keyView.refresh();                                         // 기억한 보기(전체·핵심만)
+  kpJob(exFlow?.job() ?? null, false);
   reader.refresh();
   notePos.ready();                                           // 수식까지 그린 뒤 읽던 자리로(숨은 칸이면 보일 때)
 }
 
 // 해설 노트를 불러와 그린다. 공용 기록의 점검 통과본이면 내보내기를 켜고 마인드맵에 쓸 run ID를 돌려준다
-async function showRun(runId) {
+// again: 보던 해설을 다시 그린다(핵심 표시 작업이 끝남). 실패하면 보던 노트를 두고 상자에 알린다
+async function showRun(runId, again = false) {
   try {
     const data = await getJSON(`/api/notes/${encodeURIComponent(runId)}`);
     if (data.run?.citekey !== citekey) throw new Error(`run의 citekey(${data.run?.citekey})가 이 논문과 다릅니다`);
+    shownRun = runId;
     renderNote(data);
     const shared = data.run?.source === "pipeline" && data.run?.status === "passed";
     if (shared) setupExport(runId);
     return { pdfUrl: data.pdf_url, mindmapRun: shared ? runId : null };
   } catch (e) {
+    const card = again && document.querySelector("#note .kp-card");
+    if (card) {
+      card.querySelector(":scope > .kp-reload")?.remove();
+      card.insertAdjacentHTML("beforeend", `<p class="form-msg bad kp-reload" role="alert">핵심 표시를 다시 읽지 못했습니다: ${esc(e.message)} (새로고침하면 다시 읽습니다)</p>`);
+      return { pdfUrl: null, mindmapRun: null };
+    }
     $("note").innerHTML = `<div class="no-note"><div class="error-box">해설을 불러오지 못했습니다: ${esc(e.message)}</div></div>`;
     return { pdfUrl: null, mindmapRun: null };
   }
 }
 
 // 해설 생성·다시 생성: 번역 탭과 같은 단추·상태 줄(genflow.js). 해설이 없으면 본문 단추, 통과한 해설이 있으면 해설 도구줄(휴대폰은 ⋯)의
-// "해설 다시 생성". 끝나면 onNote(run ID, detail)로 그 자리에서 연다. shown: 이미 해설(또는 그 오류)을 보이는 중
-function initExplainGen(detail, { shown, ask, onNote }) {
+// "해설 다시 생성". 끝나면 onNote(run ID, detail)로 그 자리에서 연다. shown: 이미 해설(또는 그 오류)을 보이는 중.
+// 같은 작업 줄에 "핵심 표시 만들기" 작업(op keypoints)도 보인다. 끝나면 onKeypoints()로 보던 해설을 다시 그린다
+function initExplainGen(detail, { shown, ask, onNote, onKeypoints }) {
   const st = { detail, job: null, timer: null, posting: false, hold: false };
   // 작업이 없을 때 상태 줄: 통과하지 못한 최근 실행
   const lastRunLine = (view) => {
@@ -218,6 +235,7 @@ function initExplainGen(detail, { shown, ask, onNote }) {
     return true;
   };
   const jobText = (j) => {
+    if (j.op === "keypoints") return `핵심 표시 ${j.status === "queued" ? `대기 중 · ${fmtTime(j.created)} 접수` : `고르는 중 · ${elapsed(j.started)} 경과`}${j.cancel_requested ? " · 취소 중" : ""}`;
     if (j.status === "queued") return `대기 중 · ${fmtTime(j.created)} 접수`;
     const stage = j.stage ? `${STAGE_LABEL[j.stage] || j.stage}${j.attempt > 1 ? ` (${j.attempt}회차)` : ""}` : "시작 중";
     return `${stage} · ${elapsed(j.started)} 경과${j.cancel_requested ? " · 취소 중" : ""}`;
@@ -232,12 +250,14 @@ function initExplainGen(detail, { shown, ask, onNote }) {
     cost: "AI(기본 Claude, AI 모델 설정에서 바꿈)를 도구 없이 1번 부르고, 점검에 걸리면 오류를 붙여 1번 더 부릅니다. 통과한 해설은 노트 폴더/에 사본이 생깁니다. 긴 논문은 시간·비용이 더 듭니다.",
     noPdf: "papers에 PDF가 없어 citekey로는 만들 수 없습니다. 목록 화면에서 PDF를 올려 만드세요.",
     hasPdf: (d) => d.pdf,
-    isMine: (j) => (j.op || "explain") === "explain",
+    isMine: (j) => ["explain", "keypoints"].includes(j.op || "explain"),
     body: { citekey },
     last: lastRunLine,
     jobText,
     cancelTitle: "실행 중인 paper_run과 하위 프로세스를 모두 끝낸다(run은 interrupted로 남는다)",
+    onJob: (j) => kpJob(j, st.posting),
     onEnd: async (done) => {                                   // 통과한 새 run을 연다. 실패·취소면 보던 것을 그대로 둔다
+      if (done?.op === "keypoints") { await onKeypoints(done); return; }   // 핵심 표시: 성공·실패 모두 파일 기준으로 다시 그린다
       st.ran = true;
       const next = done?.status === "passed" && done.note_run_id ? done.note_run_id : !shown && st.detail.default_run;
       if (next) { shown = true; await onNote(next, st.detail); return; }
@@ -254,6 +274,7 @@ function initExplainGen(detail, { shown, ask, onNote }) {
     flow.renderEmpty();
   }
   flow.poll();
+  return { poll: flow.poll, busy: flow.busy, track: flow.track, job: () => st.job };
 }
 
 // 점검을 통과한 해설이 여러 판이면 고를 수 있게
@@ -278,7 +299,14 @@ function fillTocSelect(sections) {
 $("tocSelect").addEventListener("change", (e) => {
   const id = e.target.value;
   e.target.value = "";                                       // 같은 절을 다시 골라도 움직이게
-  if (id) $("note").querySelector(`#${CSS.escape(id)}`)?.scrollIntoView({ block: "start" });
+  const to = id && $("note").querySelector(`#${CSS.escape(id)}`);
+  keyView.reveal(to);                                        // 핵심만 보기에서 접힌 절이면 전체 보기로
+  to?.scrollIntoView({ block: "start" });
+});
+
+$("toc").addEventListener("click", (e) => {                 // 절 링크(기본 이동) 전에: 접힌 절이면 전체 보기로
+  const a = e.target.closest('a[href^="#"]');
+  if (a) keyView.reveal(document.getElementById(decodeURIComponent(a.hash.slice(1))));
 });
 
 // 휴대폰: 머리말(점검 정보·범례)은 접혀 있고 누르면 펼친다(넓은 화면은 단추가 없고 항상 펼쳐져 있다. app.css)
@@ -297,16 +325,21 @@ $("note").addEventListener("click", (e) => {
   goToPage(Number(chip.dataset.page));
 });
 
-$("sentToggle").addEventListener("change", (e) => {
-  $("note").classList.toggle("show-sentences", e.target.checked);
-  try { localStorage.setItem("pw.sentences", e.target.checked ? "1" : "0"); } catch { /* 무시 */ }
-});
-try {
-  if (localStorage.getItem("pw.sentences") === "0") {
-    $("sentToggle").checked = false;
-    $("note").classList.remove("show-sentences");
+// 핵심 표시 만들기(paper_run keypoints): 진행·취소는 해설 탭 작업 줄에 보이고, 끝나면 이 해설을 다시 그린다
+$("note").addEventListener("click", async (e) => {
+  const b = e.target.closest("#kpMake");
+  if (!b || !shownRun || !exFlow || exFlow.busy()) return;
+  b.disabled = true;
+  $("kpMsg").hidden = true;
+  try {
+    await exFlow.track(await postJSON("/api/jobs", { op: "keypoints", run_id: shownRun }));
+  } catch (err) {
+    $("kpMsg").textContent = err.message;
+    $("kpMsg").hidden = false;
+    b.disabled = false;
+    exFlow.poll();
   }
-} catch { /* 무시 */ }
+});
 
 // ── 나누기 막대 ──
 
@@ -424,8 +457,23 @@ async function main() {
     if (shown.pdfUrl) pdfUrl = shown.pdfUrl;                 // 해설이 가리키는 PDF(frontmatter pdf)를 우선한다
     mindmapRun = shown.mindmapRun;
   }
-  initExplainGen(detail, {
+  exFlow = initExplainGen(detail, {
     shown: Boolean(runId), ask: reader.ask,
+    onKeypoints: async (done) => {                           // 보던 절을 지키며 다시 그리고, 파일 없이 끝난 실패는 사유를 보인다
+      if (!shownRun) return;
+      const sc = $("noteScroll"), a = anchorAt(sc, SECTION_SEL);
+      await showRun(shownRun, true);
+      const el = a && document.getElementById(a.el.id);
+      if (el?.getClientRects().length) {
+        const r = el.getBoundingClientRect();
+        sc.scrollTop += r.top - sc.getBoundingClientRect().top + a.ratio * r.height;
+      }
+      const msg = $("kpMsg");
+      if (msg && done?.status !== "passed" && done?.message && ["none", "broken"].includes(msg.closest(".kp-card")?.dataset.state)) {
+        msg.textContent = done.message;
+        msg.hidden = false;
+      }
+    },
     onNote: async (id, now) => {                             // 화면에서 만든 해설이 끝났다: 새로고침 없이 연다
       const url = new URL(location.href);
       url.searchParams.delete("run");                          // 옛 판을 골라 보던 주소면 새 판으로 남긴다

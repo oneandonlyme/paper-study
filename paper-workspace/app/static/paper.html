@@ -74,13 +74,12 @@
       <div class="note-toolbar" data-more>
         <nav class="toc" id="toc" aria-label="절 목차"></nav>
         <select class="input toc-select" id="tocSelect" aria-label="절로 가기" hidden></select>
-        <label class="switch"><input type="checkbox" id="sentToggle" checked> 해석·배경 문장 구분</label>
         <button class="btn small ghost" type="button" id="exRegen" aria-haspopup="dialog" title="AI를 다시 불러 해설을 새로 만든다. 지금 해설은 남는다. 비용이 든다" hidden>해설 다시 생성</button>
       </div>
       <div class="tr-status" id="exStatus" data-more="line" role="status" hidden></div>
       <button class="sec-bar" type="button" id="secBar" aria-haspopup="dialog" aria-expanded="false" aria-label="절 목록 열기" hidden><span class="sec-k">지금 절</span><span class="sec-name" id="secName">맨 위</span></button>
       <div class="note-scroll" id="noteScroll">
-        <article class="note show-sentences" id="note"></article>
+        <article class="note" id="note"></article>
       </div>
     </div>
     <div class="tab-panel" id="panelTranslate" role="tabpanel" aria-labelledby="tabTranslate" hidden>
@@ -239,6 +238,10 @@
       <div class="sheet-row" id="aaModeRow" hidden><span class="sheet-k">번역 보기</span>
         <div class="seg" id="aaMode" role="group" aria-label="번역 보기 방식">
           <button type="button" data-mode="ko" aria-pressed="false">번역만</button><button type="button" data-mode="pair" aria-pressed="false">원문·번역 나란히</button>
+        </div></div>
+      <div class="sheet-row" id="aaKpRow" hidden><span class="sheet-k">해설 보기</span>
+        <div class="seg" id="aaKp" role="group" aria-label="해설 본문 보기">
+          <button type="button" data-kp="all" aria-pressed="true">전체 보기</button><button type="button" data-kp="key" aria-pressed="false">핵심만 보기</button>
         </div></div>
       <div class="sheet-row"><span class="sheet-k">화면 색</span><button class="btn" type="button" data-theme-cycle>화면 자동</button></div>
     </div>

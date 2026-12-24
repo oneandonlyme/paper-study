@@ -52,7 +52,7 @@ flowchart LR
 
 ## 2. How one paper is processed
 
-The default flow for explanations and translations. If you use the extra check (`./paper-run read` in a terminal), step 4 (optional) is added.
+The default flow for explanations and translations. If you make a verification note (`./paper-run read` in a terminal), step 4 (optional) is added. For an explanation, the key-points step (“after 5” in the table) follows the save in step 5.
 
 <div align="center">
 <picture>
@@ -73,7 +73,7 @@ flowchart TD
     D -- "pass: reading note" --> V["4. Independent check (optional)<br>a different engine compares against the paper text alone"]
     D -- "pass: explanation or translation" --> S
     V --> S["5. Save<br>results and records in library/"]
-    S --> R["6. Read in the browser<br>click [사실-p.N] (fact) and the PDF jumps to that page"]
+    S --> R["6. Read in the browser<br>click p.N and the PDF jumps to that page"]
 ```
 
 </details>
@@ -82,11 +82,12 @@ flowchart TD
 |---|---|---|
 | 1 | You upload a PDF, confirm a citekey (file nickname), and it is saved in the library folder. | `paper-workspace`, `paper-pipeline/scripts` |
 | 2 | Text is extracted per page (physical page order of the PDF file). For translation, paragraphs are rebuilt. No model is called. | `paper-pipeline/scripts` |
-| 3 | The instruction prompt plus the paper text goes to an AI engine, which returns an explanation (9 sections; every sentence tagged `[사실-p.N]` fact, `[해석]` interpretation or `[배경]` background) or a translation. | `paper-pipeline/config/prompts` |
+| 3 | The instruction prompt plus the paper text goes to an AI engine, which returns an explanation (8 sections plus 「나의 메모」 (my notes); in the note file every sentence is tagged `[사실-p.N]` fact, `[해석]` interpretation or `[배경]` background) or a translation. | `paper-pipeline/config/prompts` |
 | 3 (check) | Code checks format, tags, page numbers and numbers; no model is involved. On failure the engine gets the error list and one more try; if it still fails, nothing is saved and the run stops. It cannot catch errors of meaning. | `paper-pipeline/scripts` (`*_check.py`) |
 | 4 | For a reading note, a different engine first extracts from the paper text alone, then compares that with the note. Only mismatches are re-read (at most 2 rounds) and re-checked. Explanations and translations do not have this step. The writer and the checker cannot be set to the same engine. | `paper-pipeline/scripts`, `config/paper_models.py` |
 | 5 | Results that pass are saved. Under `runs/` in the results folder, files are hash-pinned and not edited by hand. | `library/results`, `library/records` |
-| 6 | The browser shows the PDF (PDF.js) next to the explanation or translation. Clicking a page tag moves the PDF to that page; the translation view can also make the PDF follow along. | `paper-workspace/app/static` |
+| After 5 (explanations only) | From an explanation that passed the check, the AI picks **only the numbers** of sentences for the five-part 「핵심 요약」 (key points) box and the key sentences in the text. One call, plus one more if the answer format is wrong. Code checks the numbers and saves them separately; the screen shows the explanation's own sentences. If this step fails, the explanation stays as it is. | `paper-pipeline/scripts` (`keypoints`), `config/paper_keypoints.py`, `paper-pipeline/config/prompts/keypoints.md` |
+| 6 | The browser shows the PDF (PDF.js) next to the explanation or translation. The explanation tab puts a page tag `p.N` after fact sentences, 「AI 해석」 (AI interpretation) or 「배경」 (background) on the others, and the 「핵심 요약」 box at the top. Clicking `p.N` moves the PDF to that page; the translation view can also make the PDF follow along. | `paper-workspace/app/static` |
 
 ## 3. Parts and roles
 
@@ -108,7 +109,7 @@ The AI engines are not part of this program; you install and sign in to them you
 | Kind | What |
 |---|---|
 | **Stays on your computer** | Original PDFs, run records and registry, result notes, UI state (jobs, chats, tutor, ideas, read marks), human-readable copies. All under the library folder (`library/`; the location can be changed in `settings.yaml`), none of it in git |
-| **Sent to an AI service** | To make an explanation, translation, assistant answer or tutor step, the paper text and your own questions and explanations go to your Claude account. With the Codex check, the paper text and the note go to your Codex account; with agy turned on, the content of the tasks you assign to it goes to your Google account |
+| **Sent to an AI service** | To make an explanation, translation, assistant answer or tutor step, the paper text and your own questions and explanations go to your Claude account; to make key points, the explanation's sentences do. With the Codex check, the paper text and the note go to your Codex account; with agy turned on, the content of the tasks you assign to it goes to your Google account |
 | **Sent elsewhere** | The related-papers tab sends titles, DOIs and search terms to OpenAlex (KCI is optional). Other optional features send only to the service you turned on |
 | **Open doors** | The 127.0.0.1 page has no login, so use it only on a computer you do not share. `--lan` opens it on the same Wi-Fi (and Tailscale) behind a login, on macOS only |
 

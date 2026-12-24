@@ -47,14 +47,14 @@
 
 출처와 무결성 값은 `vendor/VERSIONS.json`, 받는 방법은 `paper-workspace/tools/fetch_vendor.sh`(npm의 공식 패키지, SHA-512 확인).
 
-## 설명 문서의 화면 자료 (`docs/media/`)
+## 설명 문서의 화면 자료 (`docs/media/`, `docs/example/`)
 
-`demo.gif`·`reader.png`·`mobile.png`에는 아래 논문의 내용이 보인다. 그 논문 부분은 AGPL-3.0이 아니라 **CC BY 4.0**을 따른다.
+`docs/media/`의 `demo.gif`·`reader.png`·`translation.png`·`mindmap.png`·`mobile.png`(2026.12.25. 다시 갈무리)와 예시 노트 `docs/example/explain-claimmirage.md`에는 아래 논문의 내용이 보인다. 그 논문 부분은 AGPL-3.0이 아니라 **CC BY 4.0**을 따른다.
 
 - 저작자: Daiki Chiba, Hiroki Nakano, Takashi Koide
 - 저작물: "ClaimMirage: When Self-Claims in Domain Names Change LLM Threat Judgments", arXiv:2609.29130v1. https://arxiv.org/abs/2609.29130
 - 라이선스: CC BY 4.0. https://creativecommons.org/licenses/by/4.0/ (초록 페이지의 표시를 2026.12.21. 확인)
-- 바꾼 것: 프로그램 화면에 일부만 보이게 화면을 갈무리했고, AI(Claude)가 만든 한국어 번역·해설을 함께 보이며, GIF에는 누르는 곳 표시(화살표·원)를 덧그렸다. 저자가 확인하거나 보증한 것이 아니다.
+- 바꾼 것: 프로그램 화면에 일부만 보이게 화면을 갈무리했고, AI(Claude)가 만든 한국어 번역·해설·핵심 표시를 함께 보이며, GIF에는 누르는 곳 표시(화살표·원)를 덧그렸다. 예시 노트는 AI(Claude)가 이 논문을 한국어로 풀어 쓴 해설 노트이고, 머리말에서 PDF 위치 한 줄을 빼고 맨 위에 안내를 붙인 것 말고는 프로그램이 만든 그대로다. 저자가 확인하거나 보증한 것이 아니다.
 
 ## 함께 줄 때 알아 둘 것
 

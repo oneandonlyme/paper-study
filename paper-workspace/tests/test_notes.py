@@ -70,9 +70,12 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn("<button", h)
 
     def test_sentence_spans(self):
-        h = self.r("사실 문장 [사실-p.1]. 해석 문장 [해석].")
+        h = self.r("- 사실 문장 [사실-p.1]. 해석 문장 [해석].")       # 목록 항목은 나누지 않는다
         self.assertIn('<span class="sent sent-fact">사실 문장 </span>', h)
         self.assertIn('. <span class="sent sent-interp">해석 문장 </span>', h)   # 앞 문장의 마침표는 감싸지 않음
+        h = self.r("사실 문장 [사실-p.1]. 해석 문장 [해석].")         # 문단은 종류가 바뀌는 곳에서 화면 문단을 나눈다(마침표만 남은 조각은 뺀다)
+        self.assertRegex(h, r'^<p><span class="sent sent-fact">사실 문장 </span><button [^>]+>p\.1</button></p>\n'
+                            r'<p><span class="sent sent-interp">해석 문장 </span><span class="ptag ptag-interp"[^>]*>AI 해석</span></p>\n$')
 
     def test_unbalanced_segment_not_wrapped(self):
         h = self.r("**굵게 [사실-p.1] 안** 뒤 [해석]")

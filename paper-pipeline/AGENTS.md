@@ -2,7 +2,7 @@
 
 - 목적: 논문 PDF 1편의 해설·번역·조교·튜터·아이디어와, 독해 노트의 독립 검증(Claude 독해 → Codex 검증) 실행기. 사람용 설명은 `README.md`, 스크립트별 명령은 `scripts/README-scripts.md`. 판정 규칙·한계는 `scripts/paper_run.py` 맨 위 docstring.
 - 먼저 저장소 루트 `AGENTS.md`(와 자료 폴더 `config/AGENTS.local.md`가 있으면 그것)를 읽는다.
-- 쓰는 곳(실행기만): 기록 폴더(`records_dir`, 실행 기록·등록부·주간 진행), 결과 폴더(`results_dir`, `runs/<run-id>/`는 해시 고정), 노트 폴더(`notes_dir`, 통과한 해설·마인드맵·튜터 노트의 사본을 새 파일로만). PDF 폴더(`papers_dir`)에는 관심 논문 추가·주간 fetch가 공식 공개 경로의 PDF를 새 파일로만 더한다. 그 밖은 읽기만 한다. 위치는 설정(`config/paper_paths.py`)에서 온다.
+- 쓰는 곳(실행기만): 기록 폴더(`records_dir`, 실행 기록·등록부·주간 진행·해설 핵심 표시 `keypoints/`), 결과 폴더(`results_dir`, `runs/<run-id>/`는 해시 고정), 노트 폴더(`notes_dir`, 통과한 해설·마인드맵·튜터 노트의 사본을 새 파일로만). PDF 폴더(`papers_dir`)에는 관심 논문 추가·주간 fetch가 공식 공개 경로의 PDF를 새 파일로만 더한다. 그 밖은 읽기만 한다. 위치는 설정(`config/paper_paths.py`)에서 온다.
 - 출력: 실행 기록 `<기록 폴더>/runs/<run-id>/state.json`, 노트·보고 `<결과 폴더>/runs/<run-id>/`. 손으로 고치지 않는다. 사람이 읽고 고치는 것은 노트 폴더의 사본이다.
 - 역할 분리: Claude가 독해하면 Codex가 원문만 보고 독립 검증한다. 검증자는 노트를 먼저 보지 않는다(1단계 격리 `STAGE1_FORBIDDEN`·작업 폴더 구성·명령 기록 감사).
 - 모델 호출: Claude는 도구 없이(`--tools ""`·`--safe-mode`), Codex는 읽기 전용 샌드박스, agy(선택, 기본 꺼짐)는 도구 거부 규칙 + 사전 확인 + 출력 감사(`scripts/agy_cli.py`). 호출 방식과 옵션을 바꾸면 `scripts/doctor.py`의 옵션 목록과 시험도 고친다.

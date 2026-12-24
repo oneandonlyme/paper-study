@@ -156,6 +156,11 @@ class Settings:
         return self.main_source.runs_root.parent / "registry.json"
 
     @property
+    def keypoints_dir(self):
+        """핵심 표시 결과(paper_run keypoints가 쓰는 기록 폴더 keypoints/, 읽기만)."""
+        return self.main_source.runs_root.parent / "keypoints"
+
+    @property
     def paper_run(self):
         return self.pipeline_root / "scripts" / "paper_run.py"
 

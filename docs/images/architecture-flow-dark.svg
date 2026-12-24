@@ -30,7 +30,7 @@
 <text x="243" y="244" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">자료 폴더에 저장</text>
 <clipPath id="c6"><rect x="430" y="182" width="190" height="108" rx="10"/></clipPath><rect x="430" y="182" width="190" height="108" rx="10" fill="#161b22" stroke="#30363d"/><rect x="430" y="182" width="5" height="108" fill="#58a6ff" clip-path="url(#c6)"/>
 <text x="448" y="206" font-size="16" font-weight="700" fill="#e6edf3" text-anchor="start">6  화면에서 읽기</text>
-<text x="448" y="226" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">[사실-p.N]을 누르면</text>
+<text x="448" y="226" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">p.N을 누르면</text>
 <text x="448" y="244" font-size="13" font-weight="400" fill="#8b949e" text-anchor="start">PDF가 그 쪽으로 이동</text>
 <path d="M210 76.0 H225" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
 <path d="M415 76.0 H430" fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>

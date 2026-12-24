@@ -215,7 +215,7 @@ const MORE = (need, opener = "#moreBtn") => `(async()=>{${wait} const btn=docume
 const SET_READY = `document.querySelector("#form .set-card") && !document.getElementById("loading") && !document.querySelector("#assistants li.empty")?.textContent.includes("불러오는 중")`;
 const GEN_OPEN = `const g=document.getElementById("genMore"); if(g && g.getBoundingClientRect().width && g.getAttribute("aria-expanded")==="false"){ g.click(); await sleep(200); }`;
 const BAR = ["#fontSize", "#exportBtn", "#runSelect"];
-const NEED = { explain: [...BAR, "#tocSelect", "#sentToggle"], translate: [...BAR, "#trMode", "#trRun", "#trGen"], assistant: [...BAR, "#asWho", "#asRq", "#asConv", "#asNew", "#asDel", "#asInfo"],
+const NEED = { explain: [...BAR, "#tocSelect"], translate: [...BAR, "#trMode", "#trRun", "#trGen"], assistant: [...BAR, "#asWho", "#asRq", "#asConv", "#asNew", "#asDel", "#asInfo"],
   mindmap: [...BAR, "#mmZoomOut", "#mmFit", "#mmZoomIn", "#mmExpand", "#mmCollapse", "#mmRelated", "#mmExportRelated", "#mmExport", "#mmStatus"], related: [...BAR, "#rpView", "#rpTierOnly", "#rpSort", "#rpStatus"],
   tutor: [...BAR, "#tuStages", "#tuRestart", "#tuLine"] };
 const TABS_OK = `const t=[...document.querySelectorAll(".pane-tabs [role=tab]")].map((e)=>e.getBoundingClientRect()); if(new Set(t.map((r)=>Math.round(r.top))).size!==1 || t.some((r)=>r.left<0||r.right>innerWidth+0.5)) return "탭이 한 줄이 아님";

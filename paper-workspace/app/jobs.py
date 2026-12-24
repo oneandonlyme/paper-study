@@ -60,10 +60,28 @@ from . import catalog, citekeys, proctree
 from .config import paper_os
 
 ACTIVE = ("queued", "running")
-OPS = ("explain", "translate", "resume")
+OPS = ("explain", "translate", "resume", "keypoints")     # keypoints: 통과한 해설에 핵심 표시(paper_run keypoints, 해설과 같은 줄)
 EXPORT_LABEL = {"exported": "내보냄", "skipped": "이미 있음", "refused": "내보내지 않음", "failed": "내보내기 실패"}
 STATUS_LABEL = {"queued": "대기", "running": "실행 중", "passed": "통과", "failed": "실패", "interrupted": "중단",
                 "cancelled": "취소"}
+KP_LABEL = {"made": "핵심 표시 만듦", "skipped": "핵심 표시 이미 있음"}
+
+
+def kp_fail(out):
+    f = out.get("failure") if isinstance(out.get("failure"), dict) else {}
+    return f"핵심 표시 실패({str(f.get('code'))[:40]})" if f.get("code") else "핵심 표시 실패"
+
+
+def kp_cost(out):
+    """작업 글의 핵심 표시 비용 꼬리. 확인된 비용이 없으면 미확인, 일부만 확인되면 그 이상."""
+    if not isinstance(out, dict) or out.get("action") == "skipped":
+        return ""
+    cost = out.get("cost_usd")
+    if not isinstance(cost, (int, float)) or isinstance(cost, bool):
+        return ", 핵심 표시 비용 미확인"
+    return f", 핵심 표시 비용 ${cost}" + (" 이상(일부 미확인)" if out.get("cost_unknown") else "")
+
+
 BROKEN_RE = re.compile(r"jobs\.json\.broken-([0-9]{8}-[0-9]{6})(-[0-9]+)?")      # 깨진 작업 기록의 보관 이름
 
 
@@ -379,8 +397,8 @@ class JobManager:
     def _reconcile(self, job):
         """서버가 꺼진 동안 끝난 run의 결과를 state.json에서 읽어 작업에 반영한다(읽기만). 반영했으면 True."""
         rid = job.get("run_id")
-        if not isinstance(rid, str) or not catalog.RUN_ID_RE.fullmatch(rid):
-            return False
+        if job_op(job) == "keypoints" or not isinstance(rid, str) or not catalog.RUN_ID_RE.fullmatch(rid):
+            return False                                      # 핵심 표시의 결과는 state.json이 아니다(해설 run은 이미 passed)
         root = self.settings.translate_runs if op_family(job_op(job)) == "translate" else self.settings.main_source
         st = catalog._read_json(Path(root.runs_root) / rid / "state.json")
         if not isinstance(st, dict) or st.get("status") not in ("passed", "failed", "interrupted"):
@@ -442,10 +460,10 @@ class JobManager:
         '기본값 따름'이면 넘기지 않아 파일이 없을 때 argv가 지금과 같다. 엔진도 화면에서 고른 줄만 넘긴다(Claude를 골랐어도 넘겨,
         줄에 넣은 뒤 화면을 Codex로 바꿔도 그 작업의 엔진이 바뀌지 않게).
         대체 경고 문장은 작업 화면에 보인다. 이어 하기는 run state 값."""
-        if op not in ("explain", "translate"):
+        if op not in ("explain", "translate", "keypoints"):
             return {}
         from .modelprefs import ModelPrefs                     # modelprefs가 이 모듈(JobError)을 import한다
-        eng, m, e, src = ModelPrefs(self.settings).pick(op)
+        eng, m, e, src = ModelPrefs(self.settings).pick("explain" if op == "keypoints" else op)   # 핵심 표시는 해설 줄
         args = {k: v for k, v in (("model", m), ("effort", e)) if src[k] == "page"} | ({"engine": eng} if src["engine"] == "page" else {})
         return ({"model_args": args} if args else {}) | ({"model_warnings": src["warnings"]} if src.get("warnings") else {})
 
@@ -516,6 +534,16 @@ class JobManager:
             raise JobError(f"이어 할 상태가 아닙니다({run['status']}). 중단·실패한 run만 이어 합니다.", 409)
         return self._new_job("citekey", run["citekey"], run["run_id"], {"run_id": run["run_id"]}, op="resume")
 
+    def submit_keypoints(self, run_id):
+        """통과한 해설 run에 핵심 표시 만들기(paper_run keypoints). 공용 기록(main_source)의 run만. 같은 노트의 결과가 이미
+        있으면 paper_run이 AI를 부르지 않는다."""
+        run = catalog.find_run(self.settings, run_id)
+        if not run or run["command"] != "explain" or run["source"] != self.settings.main_source.label or not run.get("note"):
+            raise JobError("핵심 표시를 만들 해설 run이 없습니다.", 404)
+        if run["status"] != "passed":
+            raise JobError(f"점검을 통과한 해설에만 만듭니다({run['status']}).", 409)
+        return self._new_job("citekey", run["citekey"], run["run_id"], {"run_id": run["run_id"]}, op="keypoints")
+
     def cancel(self, job_id):
         """대기 작업은 바로 취소, 실행 중 작업은 취소 요청을 표시한다(실행 스레드가 프로세스 트리를 끝내고 cancelled로 기록)."""
         with self.lock:
@@ -543,9 +571,9 @@ class JobManager:
     def command(self, job):
         s = self.settings
         op = job_op(job)
+        if op in ("resume", "keypoints") and not catalog.RUN_ID_RE.fullmatch(str(job.get("target"))):
+            raise JobError("run-id 형식이 아닙니다.")
         if op == "resume":
-            if not catalog.RUN_ID_RE.fullmatch(str(job.get("target"))):
-                raise JobError("run-id 형식이 아닙니다.")
             return [str(s.pipeline_python), str(s.paper_run), "resume", str(job["target"])] + self._trial_dirs()[:2]
         cmd = [str(s.pipeline_python), str(s.paper_run), op]
         if job["kind"] == "upload":
@@ -631,6 +659,8 @@ class JobManager:
 
     def _find_run(self, job, stamp):
         op = job_op(job)
+        if op == "keypoints":                                # 새 run을 만들지 않는다(진행 단계 없음)
+            return None
         root = Path((self.settings.translate_runs if op_family(op) == "translate" else self.settings.main_source).runs_root)
         if not root.is_dir():
             return None
@@ -813,7 +843,17 @@ class JobManager:
             if isinstance(mw, list) and mw:                   # paper_run이 실행할 때 본 대체 경고(줄에 넣을 때의 것과 겹치면 하나)
                 had = job.get("model_warnings") if isinstance(job.get("model_warnings"), list) else []
                 job["model_warnings"] = list(dict.fromkeys([*had, *(str(w)[:300] for w in mw)]))
-            if code == 0 and status == "passed" and op_family(job_op(job)) == "translate":
+            if job_op(job) == "keypoints" and not cancelled and not timed_out and not self.stopping and out:
+                act, f = out.get("action"), out.get("failure") if isinstance(out.get("failure"), dict) else {}
+                cost = kp_cost(out)
+                if code == 0 and act in ("made", "skipped"):
+                    job.update(status="passed", note_run_id=job.get("target"), stage=None, cost_usd=out.get("cost_usd"),
+                               message="핵심 표시를 만듦" + cost if act == "made" else "같은 노트의 핵심 표시가 이미 있음(AI를 부르지 않음)")
+                else:
+                    why = out.get("error") if act == "refused" else None    # 모델 출력이 섞일 수 있는 failure.detail은 싣지 않는다
+                    job.update(status="failed", failure={"code": f.get("code") or act, "detail": why},
+                               message=f"핵심 표시 실패: {f.get('code') or act}" + (f" {str(why)[:200]}" if why else "") + cost)
+            elif code == 0 and status == "passed" and op_family(job_op(job)) == "translate":
                 cost = f", 확인된 비용 ${out['cost_usd']}" if out.get("cost_usd") is not None else ""
                 job.update(status="passed", note_run_id=out["run_id"], stage=None, cost_usd=out.get("cost_usd"),
                            translate={k: out.get(k) for k in ("chunks", "calls", "retries", "stopped", "cost_usd",
@@ -824,11 +864,14 @@ class JobManager:
             elif code == 0 and status == "passed":
                 ex = out.get("export") if isinstance(out.get("export"), dict) else None
                 cost = f", ${out['cost_usd']}" if out.get("cost_usd") is not None else ""
+                kp = out.get("keypoints") if isinstance(out.get("keypoints"), dict) else None
                 job.update(status="passed", note_run_id=out["run_id"], stage=None,
                            message=f"통과(시도 {out.get('attempts')}회, 모델 {out.get('model')}, "
                                    f"Claude {out.get('model_seconds')}초{cost})"
-                                   + (f" · 노트 폴더 {EXPORT_LABEL.get(ex.get('action'), ex.get('action'))}" if ex else ""),
-                           stats=out.get("check_stats"), export=ex, cost_usd=out.get("cost_usd"))
+                                   + (f" · 노트 폴더 {EXPORT_LABEL.get(ex.get('action'), ex.get('action'))}" if ex else "")
+                                   + (f" · {KP_LABEL.get(kp.get('action')) or kp_fail(kp)}{kp_cost(kp)}" if kp else ""),
+                           stats=out.get("check_stats"), export=ex, cost_usd=out.get("cost_usd"),
+                           keypoints={k: kp.get(k) for k in ("action", "cost_usd", "cost_unknown", "failure")} if kp else None)
             elif cancelled:
                 proc = job.get("processes") or {}
                 left = proc.get("remaining") or []

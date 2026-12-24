@@ -15,6 +15,8 @@
                              저장. 독립 Codex 검증은 하지 않는다(정밀 검증은 read). 아래 "해설(explain)" 참고
                              통과하면 노트 폴더로 내보낸다(--no-export로 끔). 아래 "노트 폴더 내보내기"
   export <run-id>            통과한 explain run의 해설을 노트 폴더로 내보낸다(이미 끝난 run용, 규칙은 아래)
+  keypoints <run-id> [--remake]  통과한 explain run의 핵심 표시(요약 5칸·본문 핵심 문장 번호)를 AI 1회(+형식 오류면 1회 더)로
+                             고른다. 해설이 통과하면 자동으로 부르고, 이미 끝난 run은 이 명령으로. 아래 "핵심 표시(keypoints)"
   mindmap <run-id>           통과한 explain run의 해설 노트 → 마인드맵 트리 JSON 출력(모델 없음·쓰기 없음. paper-workspace
                              마인드맵 탭이 부른다. 트리 규칙은 scripts/mindmap.py docstring)
   mindmap-export <run-id>    같은 트리를 Obsidian Canvas로 "노트 폴더/<citekey>-mindmap.canvas"에 내보낸다(덮어쓰지
@@ -128,6 +130,20 @@
      끝난 run에도 남는다). 통과 결과·표준 출력에는 attempts_log·cost_usd(합계)·wall_seconds(합계)를 더한다.
      모델 호출 실패·시간 초과·취소(SIGTERM)로 결과가 없으면 그 회차를 {pass: null, wall_seconds(경과), cost_usd: null,
      cost_unknown: true, stopped: <실패 코드|interrupted>}로 남긴다(비용을 0으로 쓰지 않는다).
+
+핵심 표시(keypoints)
+  AI는 점검을 통과한 해설 노트의 문장 번호만 고른다(새 글·고친 글·이유는 받지 않는다). 번호 매기기·답 검사는 config/paper_keypoints.py
+     한 곳(웹 화면도 같은 모듈로 같은 번호를 쓴다). 표 행·제목·머리말·"나의 메모"는 고를 수 없다.
+  답: JSON 객체 {"summary": {problem, method, result, caution, use}, "body": [번호…]}. 요약 칸마다 한 문장(없으면 null): problem 2절,
+     method 4절(4절에 문장이 없으면 1·2절), result 5·6절, 앞 세 칸은 [사실]만, caution 7절, use 8절. body는 2~8절, 절마다 요약과 합쳐
+     2문장, 전체 12문장까지. 없는 번호·중복·상한 초과·절 밖·다른 키·글이면 오류 목록을 붙여 1회 더, 또 틀리면 invalid_output.
+  엔진·모델·강도: 설정 화면의 해설 줄(--engine·--claude-*·--codex-*·--agy-*도 같다). 도구 없는 호출(해설과 같은 경로),
+     Claude는 1회 --max-budget-usd 0.5(KEYPOINTS_BUDGET_USD), 호출 1회 KEYPOINTS_TIMEOUT초(--timeout 60~1800). Codex·agy는 비용 미확인.
+     안전 분류기 중단·시간 초과·취소·비용 상한은 다시 부르지 않는다.
+  저장: records/keypoints/<run-id>.<k>.json 새 파일(k는 1부터, 덮어쓰지 않음. 실패도 남긴다), 호출 기록 records/keypoints/logs/.
+     run-id·노트 sha256·고른 번호·엔진·모델·강도·비용(모르면 null·cost_unknown)·시각·시도. 노트·runs/·state.json은 고치지 않는다.
+  같은 노트(sha256)의 성공 결과가 있으면 AI를 부르지 않는다(skipped, --remake면 새로 만든다). 자동 실행의 실패는 해설 판정·종료
+     코드를 바꾸지 않는다(출력 keypoints에만 알린다). keypoints 명령의 종료 코드: made·skipped 0, 그 밖(failed·refused) 2.
 
 노트 폴더 내보내기(scripts/explain_export.py)
   대상: 노트 폴더/<citekey>-explain.md. explain이 passed로 끝나면 바로 부르고(execute_explain,
@@ -264,6 +280,7 @@ import datetime
 import difflib
 import hashlib
 import json
+import os
 import random
 import re
 import shlex
@@ -2123,11 +2140,12 @@ def execute_explain(run):
         export = export_explain(run.dir, via="explain")
         run.state.setdefault("exports", []).append(export)
         run.save()
+    keypoints = auto_keypoints(run)                          # 실패해도 해설은 통과·종료 코드 0(결과는 keypoints/ 파일과 아래 요약)
     print_json({"run_id": run.state["run_id"], "status": "passed", "check": res["check"], "attempts": res["attempts"],
                 "model": res["model"], "note": res["note"], "check_stats": res["check_stats"],
                 "model_seconds": res["model_seconds"], "usage": res["usage"], "attempts_log": res.get("attempts_log"),
                 "cost_usd": res.get("cost_usd"), "wall_seconds": res.get("wall_seconds"), "export": export,
-                "state": str(run.p("state.json"))} | model_note(run))
+                "keypoints": keypoints, "state": str(run.p("state.json"))} | model_note(run))
     return 0
 
 
@@ -2157,6 +2175,225 @@ def mindmap_run(run_dir, export=False, related=None):
             {"code": e.code} if getattr(e, "code", None) else {})
     except OSError as e:
         return {"action": "failed", "run_id": Path(run_dir).name, "error": f"{type(e).__name__}: {e}"}
+
+
+# ── 핵심 표시(keypoints) ──
+# 통과한 해설 노트의 문장 가운데 AI가 번호만 고른다(규칙은 config/paper_keypoints.py, 웹 화면도 같은 번호를 쓴다).
+# 결과는 기록 폴더 keypoints/<run-id>.<k>.json 새 파일(실패도 기록). 노트·runs/는 고치지 않는다. 엔진·모델·강도는 설정 화면의 해설 줄.
+KEYPOINTS_DIR = CACHE / "keypoints"
+KEYPOINTS_TIMEOUT = 600                                  # 호출 1회 제한(초). 해설 작업 전체 제한(웹 7200초) 안에 해설 2회 + 이것 2회
+KEYPOINTS_BUDGET_USD = 0.5                               # Claude 1회 비용 상한(--max-budget-usd). Codex·agy는 비용 미확인
+KEYPOINTS_CAPS = (1_048_576, 65_536)                     # CLI 표준 출력·오류 수신 상한(바이트)
+KEYPOINTS_MAX_FILES = 999                                # run 하나의 결과 파일 수 상한(번호 k)
+
+
+def keypoints_files(run_id):
+    """run의 핵심 표시 파일 → [(k, 경로)] (k 오름차순). 링크·일반 파일이 아닌 것은 뺀다."""
+    pat = re.compile(re.escape(run_id) + r"\.(\d{1,3})\.json")
+    try:
+        names = [(int(m.group(1)), KEYPOINTS_DIR / e.name) for e in os.scandir(KEYPOINTS_DIR)
+                 if (m := pat.fullmatch(e.name)) and e.is_file(follow_symlinks=False)]
+    except FileNotFoundError:
+        return []
+    return sorted(names)
+
+
+def keypoints_done(run_id, digest, units):
+    """지금 노트에 쓸 수 있는 성공 결과 → 경로(없으면 None). 웹 화면과 같은 판정(kp.stored_picks, 최근 kp.RECENT_FILES개).
+    깨진 파일은 없는 것으로 보고, 읽지 못한 파일(OSError)은 위로 올린다(없다고 보고 다시 부르면 비용이 든다)."""
+    import paper_keypoints as kp
+    for _, path in reversed(keypoints_files(run_id)[-kp.RECENT_FILES:]):
+        with path.open("rb") as f:
+            data = f.read(kp.MAX_FILE_BYTES + 1)
+        try:
+            doc = json.loads(data.decode("utf-8")) if len(data) <= kp.MAX_FILE_BYTES else None
+        except (ValueError, RecursionError):
+            continue
+        if kp.stored_picks(doc, run_id, digest, units) is not None:
+            return path
+    return None
+
+
+def keypoints_prompt(units, citekey, errors=(), prev=None):
+    import paper_keypoints as kp
+    label = {"interp": "해석", "bg": "배경"}
+    lines = [f"[{u['n']}] {u['section']}절 · " + ("사실 " + "·".join(f"p.{p}" for p in u["pages"]) if u["kind"] == "fact"
+                                                 else label[u["kind"]]) + f" · {u['text']}" for u in units]
+    prompt = fill(PROMPTS / "keypoints.md", [("citekey", citekey), ("문장 수", str(len(units))),
+                                            ("절마다·전체 상한", f"{kp.MAX_PER_SECTION}·{kp.MAX_MARKS}")],
+                  [("sentences", "\n".join(lines))])
+    if errors:
+        prompt += ("\n# 이전 답의 오류 (check_answer)\n\n아래 <previous_output>는 네 앞 답이다. 오류를 모두 고친 JSON 객체 하나만 다시 낸다.\n\n"
+                   + "\n".join(f"- {e}" for e in errors[:20]) + "\n\n" + block("previous_output", (prev or "")[:4000]) + "\n")
+    return prompt
+
+
+def keypoints_call(role, prompt, work, log, timeout):
+    """도구 없는 1회 호출(해설과 같은 엔진 경로). Claude는 1회 비용 상한을 건다."""
+    engine = known_engine(role["engine"])
+    if engine == "claude":
+        return call_claude_bounded(prompt, work, log, role["model"], timeout, caps=KEYPOINTS_CAPS,
+                                   max_budget_usd=KEYPOINTS_BUDGET_USD, **effort_kw(role))
+    if engine == "codex":
+        return call_codex_text(prompt, work, log, role["model"], role["effort"], timeout, KEYPOINTS_CAPS)
+    return call_agy(prompt, work, log, role["model"], role["effort"], timeout, KEYPOINTS_CAPS)
+
+
+def keypoints_answer(text, units):
+    """모델 답 → 고른 번호. JSON 객체 하나(코드 울타리만 허용)가 아니거나 규칙에 맞지 않으면 OutputError(오류 목록)."""
+    import paper_keypoints as kp
+    try:
+        obj = json.loads(strip_fence(text or ""))
+    except (ValueError, RecursionError) as e:
+        err = OutputError("keypoints: JSON 객체 하나만 내야 한다(앞뒤에 글을 붙이지 않는다): " + type(e).__name__)
+        err.errors = [str(err)]
+        raise err
+    picks, errors = kp.check_answer(obj, units)
+    if errors:
+        err = OutputError("keypoints: " + "; ".join(errors[:5]))
+        err.errors = errors
+        raise err
+    return picks
+
+
+def keypoints_write(run_id, doc):
+    """핵심 표시 결과 → keypoints/<run-id>.<k>.json 새 파일(임시 파일을 다 쓴 뒤 새 이름으로만 잇는다, 덮어쓰지 않음)."""
+    if paper_os.is_link(KEYPOINTS_DIR):
+        raise StageError("integrity", f"핵심 표시 폴더가 링크다(쓰지 않음): {KEYPOINTS_DIR}")
+    KEYPOINTS_DIR.mkdir(exist_ok=True)
+    tmp = KEYPOINTS_DIR / f".{run_id}.{os.getpid()}.tmp"
+    try:
+        paper_os.write_text(tmp, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        for k in range((keypoints_files(run_id) or [(0, None)])[-1][0] + 1, KEYPOINTS_MAX_FILES + 1):
+            try:
+                dest = KEYPOINTS_DIR / f"{run_id}.{k}.json"
+                paper_os.link_new(tmp, dest)
+                return dest
+            except FileExistsError:                        # 다른 실행이 같은 번호를 먼저 썼다
+                continue
+        raise StageError("limit_exceeded", f"{run_id}의 핵심 표시 파일이 {KEYPOINTS_MAX_FILES}개를 넘었다")
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def make_keypoints(run_dir, role, via="keypoints", remake=False, timeout=KEYPOINTS_TIMEOUT):
+    """통과한 해설 run → 핵심 표시(번호만). → {"action": made|skipped|failed|refused, …}.
+    같은 노트(sha256)의 결과가 있으면 AI를 부르지 않는다(remake면 새로 만든다). 형식 오류면 오류를 붙여 1회 더 부른다.
+    모델 실패·안전 중단·취소·시간 초과도 실패 파일로 남긴다(해설 판정은 바꾸지 않는다)."""
+    import tempfile
+    import explain_export
+    import paper_keypoints as kp
+    run_dir, t0 = Path(run_dir), time.monotonic()
+    rid = run_dir.name
+    try:
+        state = json.loads((run_dir / "state.json").read_text("utf-8"))
+        note, text, _, _ = explain_export._check_passed_note(run_dir, state, OUT_RUNS)
+    except explain_export.ExportError as e:
+        return {"action": "refused", "run_id": rid, "error": str(e)[:500]}
+    except (OSError, ValueError) as e:
+        return {"action": "refused", "run_id": rid, "error": f"실행 기록을 읽지 못했다({type(e).__name__})"}
+    digest, units = sha_text(text), kp.note_units(text)
+    try:
+        done = None if remake else keypoints_done(rid, digest, units)
+    except OSError as e:
+        return {"action": "refused", "run_id": rid, "error": f"핵심 표시 파일을 읽지 못했다({type(e).__name__}). 다시 만들려면 --remake"}
+    if done:
+        return {"action": "skipped", "run_id": rid, "path": str(done), "note_sha256": digest,
+                "reason": "같은 노트로 만든 핵심 표시가 이미 있다(AI를 부르지 않음. 다시 만들려면 --remake)"}
+    doc = {"format": kp.FORMAT, "run_id": rid, "citekey": state.get("citekey"), "note": rel(note), "note_sha256": digest,
+           "status": "failed", "summary": None, "body": None, "units": len(units),
+           "engine": role.get("engine"), "model": role.get("model"), "effort": role.get("effort"),
+           "budget_usd": KEYPOINTS_BUDGET_USD if role.get("engine") == "claude" else None, "models_seen": [],
+           "via": via, "created": now(), "attempts": [], "failure": None}
+    errors, prev = [], None
+    try:
+        if not units:
+            raise StageError("input", "고를 수 있는 문장이 없다")
+        known_engine(role.get("engine"))
+        if paper_os.is_link(KEYPOINTS_DIR) or paper_os.is_link(KEYPOINTS_DIR / "logs"):
+            raise StageError("integrity", "핵심 표시 폴더가 링크다(쓰지 않음)")
+        (KEYPOINTS_DIR / "logs").mkdir(parents=True, exist_ok=True)
+        stem = f"{rid}-{datetime.datetime.now():%Y%m%d-%H%M%S}"
+        for attempt in (1, 2):
+            a0 = time.monotonic()
+            rec = {"attempt": attempt, "at": now(), "cost_usd": None, "cost_unknown": True, "model_seconds": None}
+            doc["attempts"].append(rec)
+            log = next_free(KEYPOINTS_DIR / "logs", stem, ".log")
+            rec["log"] = rel(log, CACHE)
+            try:
+                with tempfile.TemporaryDirectory(prefix="paper-keypoints-") as work:   # 빈 작업 폴더(도구 없음)
+                    paper_os.trust(work)
+                    meta = keypoints_call(role, keypoints_prompt(units, state.get("citekey"), errors, prev), Path(work), log, timeout)
+            except (StageError, KeyboardInterrupt) as e:
+                spent = (getattr(e, "meta", None) or {}).get("cost_usd")
+                rec.update(stopped=getattr(e, "code", "interrupted"), wall_seconds=round(time.monotonic() - a0, 1),
+                           cost_usd=spent, cost_unknown=spent is None)
+                raise
+            doc["models_seen"] += [m for m in meta.get("models") or [] if m not in doc["models_seen"]]
+            cost = meta.get("cost_usd")
+            rec.update(cost_usd=cost, cost_unknown=not isinstance(cost, (int, float)), wall_seconds=round(time.monotonic() - a0, 1),
+                       model_seconds=round(meta["duration_ms"] / 1000, 1) if isinstance(meta.get("duration_ms"), (int, float)) else None)
+            if (meta.get("safety_stops") or 0) > 0:          # 안전 분류기 중단: 다시 부르지 않는다
+                raise StageError("model_safety_stop", f"keypoints: safety_stops={meta['safety_stops']}(다시 부르지 않음)")
+            try:
+                picks = keypoints_answer(meta.get("text"), units)
+            except OutputError as e:
+                errors, prev = e.errors, meta.get("text")
+                rec["errors"] = [x[:200] for x in errors[:10]]
+                continue
+            doc.update(status="ok", summary=picks["summary"], body=picks["body"])
+            break
+        else:
+            raise StageError("invalid_output", "2회 모두 규칙에 맞지 않는 답: " + "; ".join(errors[:5]))
+    except (StageError, KeyboardInterrupt) as e:
+        doc["failure"] = {"code": getattr(e, "code", "interrupted"), "detail": str(getattr(e, "detail", "취소됨"))[:500]}
+    except Exception as e:                                     # 예상 밖 오류도 실패 파일로 남긴다(없다고 보고 다시 누르지 않게)
+        doc["failure"] = {"code": "keypoints_error", "detail": f"{type(e).__name__}: {str(e)[:300]}"}
+    costs = [a.get("cost_usd") for a in doc["attempts"]]
+    doc.update(cost_usd=round(sum(c for c in costs if isinstance(c, (int, float))), 4) if any(isinstance(c, (int, float)) for c in costs) else None,
+               cost_unknown=any(a.get("cost_unknown") for a in doc["attempts"]), wall_seconds=round(time.monotonic() - t0, 1))
+    res = {"action": "made" if doc["status"] == "ok" else "failed", "run_id": rid, "note_sha256": digest,
+           "status": doc["status"], "summary": doc["summary"], "body": doc["body"], "attempts": len(doc["attempts"]),
+           "cost_usd": doc["cost_usd"], "cost_unknown": doc["cost_unknown"], "failure": doc["failure"]}
+    try:
+        return res | {"path": str(keypoints_write(rid, doc))}
+    except (StageError, OSError) as e:                       # 쓰지 못해도 쓴 비용은 알린다
+        return res | {"action": "failed", "status": "failed",
+                      "failure": {"code": "write_failed", "detail": f"결과 파일을 쓰지 못했다: {type(e).__name__}: {str(getattr(e, 'detail', e))[:200]}"}}
+
+
+def auto_keypoints(run):
+    """새 해설이 통과한 뒤 핵심 표시를 고른다. 어떤 실패도 해설의 상태·종료 코드를 바꾸지 않는다(결과 요약만 돌려준다)."""
+    try:
+        return make_keypoints(run.dir, run.role("write"), via="explain")
+    except KeyboardInterrupt:
+        return {"action": "failed", "run_id": run.state["run_id"], "failure": {"code": "interrupted", "detail": "취소됨"}}
+    except Exception as e:                                     # 기록을 쓰지 못한 실패도 해설 결과에 알린다
+        return {"action": "failed", "run_id": run.state["run_id"],
+                "failure": {"code": "keypoints_error", "detail": f"{type(e).__name__}: {str(e)[:300]}"}}
+
+
+def run_keypoints(args):
+    """keypoints 명령: 이미 통과한 해설 run 1개에 핵심 표시를 만든다. → 종료 코드(0 made·skipped, 2 그 밖)."""
+    paper_os.on_stop_signal(_sigterm)
+    if not catalog_run_id(args.run_id) or not (RUNS / args.run_id / "state.json").exists():
+        raise SystemExit(f"실행 기록 없음: {RUNS / args.run_id}")
+    if not 60 <= args.timeout <= 1800:
+        raise SystemExit("--timeout은 60~1800초")
+    try:
+        res = make_keypoints(RUNS / args.run_id, args.write, remake=args.remake, timeout=args.timeout)
+    except KeyboardInterrupt:
+        res = {"action": "failed", "run_id": args.run_id, "failure": {"code": "interrupted", "detail": "취소됨"}}
+    except (StageError, OSError) as e:                       # 결과 파일을 쓰지 못했다
+        res = {"action": "failed", "run_id": args.run_id,
+               "failure": {"code": getattr(e, "code", "write_failed"), "detail": str(getattr(e, "detail", e))[:300]}}
+    print_json(res | model_note_args(args))
+    return 0 if res.get("action") in ("made", "skipped") else 2
+
+
+def model_note_args(args):
+    w = getattr(args, "model_warnings", None)
+    return {"model_warnings": w} if w else {}
 
 
 def start_explain(target, args, runs_root=None, out_root=None):
@@ -2506,10 +2743,18 @@ def run_cmd_bounded(argv, cwd, stdin_text, log_path, timeout, max_out, max_err, 
     return p.returncode, bytes(bufs["out"]).decode("utf-8", "replace"), bytes(bufs["err"]).decode("utf-8", "replace")
 
 
+def _claude_spent(data):
+    """실패한 Claude 응답이 알린 비용·모델 → 오류의 meta. 비용이 숫자가 아니면 None(미확인)."""
+    cost = data.get("total_cost_usd")
+    return {"cost_usd": cost if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None,
+            "models": sorted(data["modelUsage"]) if isinstance(data.get("modelUsage"), dict) else []}
+
+
 def call_claude_bounded(prompt, workdir, log_path, model, timeout, caps=(1_048_576, 65_536), max_budget_usd=None, effort=None):
     """call_claude와 같은 인자·명령·결과(새 Claude 세션 1회, 도구 없음)이되 출력 수신·로그 크기에 상한을 둔다(번역 전용).
     결과 JSON을 읽지 못하면(정수 자릿수 제한 같은 ValueError 포함) model_call_failed. read·verify·explain은 그대로 call_claude.
-    max_budget_usd(튜터): CLI --max-budget-usd. 넘으면 budget_exceeded이고 CLI가 알린 비용을 오류의 meta에 붙인다.
+    max_budget_usd(튜터·아이디어·핵심 표시): CLI --max-budget-usd. 넘으면 budget_exceeded. 상한을 건 호출은 실패해도 CLI가 알린
+    비용을 오류의 meta에 붙인다(_claude_spent. 번역·조교처럼 상한이 없는 호출의 기록은 그대로).
     effort: 있을 때만 --effort(call_claude와 같음)."""
     argv = [SETTINGS["claude_command"], "-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--no-session-persistence",
             "--disable-slash-commands", "--output-format", "json", "--model", model] + (["--effort", effort] if effort else [])
@@ -2524,13 +2769,14 @@ def call_claude_bounded(prompt, workdir, log_path, model, timeout, caps=(1_048_5
         raise StageError("model_call_failed", f"claude rc={rc}, 출력이 JSON 객체가 아님")
     if max_budget_usd is not None and data.get("subtype") == "error_max_budget_usd":
         err = StageError("budget_exceeded", f"1회 비용 상한 ${max_budget_usd}를 넘어 멈췄다(답은 버림)")
-        cost = data.get("total_cost_usd")
-        err.meta = {"cost_usd": cost if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None,
-                    "models": sorted(data["modelUsage"]) if isinstance(data.get("modelUsage"), dict) else []}
+        err.meta = _claude_spent(data)
         raise err
     if rc != 0 or data.get("is_error") or data.get("subtype") != "success":
-        raise call_error(f"claude rc={rc}, subtype={data.get('subtype')}, api_error={data.get('api_error_status')}, "
+        err = call_error(f"claude rc={rc}, subtype={data.get('subtype')}, api_error={data.get('api_error_status')}, "
                          f"{str(data.get('result'))[:300]}", "claude", model)
+        if max_budget_usd is not None:
+            err.meta = _claude_spent(data)
+        raise err
     u = data.get("usage") if isinstance(data.get("usage"), dict) else {}
     mu = data.get("modelUsage") if isinstance(data.get("modelUsage"), dict) else {}
     cost = data.get("total_cost_usd")
@@ -4828,7 +5074,7 @@ def model_opts(args):
 
 # 명령 → (작성 줄, 검증 줄)의 설정 화면 기능 이름(paper_models.FEATURES)
 MODEL_FEATURES = {"read": ("read", "read_check"), "verify": ("read", "read_check"), "explain": ("explain", None),
-                  "translate": ("translate", None)}
+                  "translate": ("translate", None), "keypoints": ("explain", None)}   # 핵심 표시는 해설 줄을 따른다(새 줄 없음)
 ENGINE_FLAGS = {"claude": ("claude_model", "claude_effort"), "codex": ("codex_model", "codex_effort"), "agy": ("agy_model", "agy_effort")}
 
 
@@ -5033,6 +5279,11 @@ def main(argv=None):
     sp.add_argument("--max-cost-usd", type=float,
                     help=f"이 run의 누적 확인 비용 상한 USD(기본 {TRANSLATE_LIMITS['max_cost_usd']}, resume에도 유지)")
     sub.add_parser("export").add_argument("run_id", help="통과한 explain run-id")
+    sp = sub.add_parser("keypoints")                          # 핵심 표시: 통과한 해설 문장의 번호만 고른다(기록 폴더 keypoints/에 새 파일)
+    sp.add_argument("run_id", help="통과한 explain run-id")
+    add_claude_args(sp, "explain", engine=True)               # 설정 화면의 해설 줄
+    sp.add_argument("--remake", action="store_true", help="같은 노트의 핵심 표시가 이미 있어도 AI를 다시 불러 새로 만든다")
+    sp.add_argument("--timeout", type=int, default=KEYPOINTS_TIMEOUT, help="모델 호출 1회 제한 시간(초, 60~1800)")
     sub.add_parser("mindmap").add_argument("run_id", help="통과한 explain run-id(마인드맵 트리 JSON 출력, 쓰기 없음)")
     sp = sub.add_parser("mindmap-export")
     sp.add_argument("run_id", help="통과한 explain run-id(Obsidian Canvas로 노트 폴더에 내보냄)")
@@ -5119,6 +5370,8 @@ def main(argv=None):
         return execute(start_explain(args.target, args))
     if args.cmd == "translate":
         return execute(start_translate(args.target, args))
+    if args.cmd == "keypoints":
+        return run_keypoints(args)
     if args.cmd == "export":
         if not catalog_run_id(args.run_id) or not (RUNS / args.run_id / "state.json").exists():
             raise SystemExit(f"실행 기록 없음: {RUNS / args.run_id}")

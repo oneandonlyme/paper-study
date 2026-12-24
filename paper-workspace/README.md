@@ -16,8 +16,8 @@ paper-pipeline이 만든 해설·번역·검증 노트를 PDF 원문과 나란�
 |---|---|
 | `app/server.py` | 라우트·guard(Host 머리글·쓰기 요청 머리글 X-Paper-Workspace·Origin)·바인딩(127.0.0.1, `--lan`이면 LAN·Tailscale 소켓 추가) |
 | `app/config.py` | 위치·상한(`Settings`). 위치는 `config/paper_paths.py`에서, 상한은 코드에서만 바꾼다 |
-| `app/catalog.py`·`notes.py` | 목록(등록부·PDF·실행 기록 합침)과 해설 노트 렌더링(태그·쪽 칩·수식) |
-| `app/jobs.py`·`proctree.py` | 해설·번역 작업 큐(한 번에 1건)와 취소(paper_run 프로세스 그룹과 자손 회수, 신원 확인) |
+| `app/catalog.py`·`notes.py`·`keypoints.py` | 목록(등록부·PDF·실행 기록 합침), 해설 노트 렌더링(태그·쪽 표시·수식·화면에서만 문단 나누기), 핵심 표시 읽기(번호 규칙은 `config/paper_keypoints.py`) |
+| `app/jobs.py`·`proctree.py` | 해설·번역·핵심 표시 작업 큐(한 번에 1건)와 취소(paper_run 프로세스 그룹과 자손 회수, 신원 확인) |
 | `app/assistant.py`·`ideas.py`·`tutor.py`·`reading.py`·`readideas.py`·`readmarks.py` | 조교·연구 아이디어·튜터·읽은 논문 비교(paper_run 하위 명령을 부른다) |
 | `app/openalex.py`·`related.py`·`kci.py`·`mindmap.py`·`citekeys.py` | 연관 논문(OpenAlex·KCI, 캐시·예산)·마인드맵·업로드 citekey 제안 |
 | `app/lan.py` | LAN 모드(비밀번호 해시·세션·사설 대역·Tailscale 주소 확인, macOS만) |
@@ -29,7 +29,7 @@ paper-pipeline이 만든 해설·번역·검증 노트를 PDF 원문과 나란�
 
 ## 데이터 경계
 
-- 읽기: 기록 폴더의 등록부·실행 기록, 결과 폴더의 `runs/`, PDF 폴더, 노트 폴더(`notes_dir`)와 주간 안내 폴더(커리큘럼 `guide_dir`, 주간 학습이 켜졌을 때만)의 바로 아래 `.md`(해설 사본의 "나의 메모", 튜터 한 장 노트, 주간 안내 7.1·7.2만).
+- 읽기: 기록 폴더의 등록부·실행 기록·핵심 표시(`keypoints/`), 결과 폴더의 `runs/`, PDF 폴더, 노트 폴더(`notes_dir`)와 주간 안내 폴더(커리큘럼 `guide_dir`, 주간 학습이 켜졌을 때만)의 바로 아래 `.md`(해설 사본의 "나의 메모", 튜터 한 장 노트, 주간 안내 7.1·7.2만).
 - 쓰기: 웹 상태 폴더(`web_dir`)만 — `uploads/`(올린 PDF), `jobs/`(작업 상태), `assistant/`·`ideas/`·`tutor/`(대화·기록·잠금), `related/`(연관 논문 캐시·예산), `reading/`(읽음 표시), `lan/`(비밀번호 해시·접속 기록·IP 설정).
 - 실행기(paper-pipeline)는 import하지 않고 `paper_run` 하위 프로세스로만 부른다. 노트 폴더의 사본은 paper_run이 새 파일로만 쓴다.
 - 바깥으로 나가는 것: paper_run이 부르는 Claude·Codex·agy(Gemini, `agy_command`를 켰을 때만), OpenAlex(DOI·제목·ID·검색어만), KCI(`.env`의 `KCI_API_KEY`가 있을 때만), 관심 논문 추가의 공개 PDF(robots.txt). 읽은 논문의 내 글은 "보낼 내용 확인"에서 고른 것만.

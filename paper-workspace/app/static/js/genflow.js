@@ -18,10 +18,11 @@ export function badge(text, cls = "") {
 
 // st: { detail, job, timer, posting, hold }  (detail은 여기서 새로 읽는다)
 // noun: 받침으로 끝나는 이름("번역"·"해설")  ·  p: 요소 ID 앞머리  ·  box: 상태 줄  ·  host: 빈 화면을 둘 곳
+// onJob(작업 또는 null): 상태 줄을 그릴 때마다 부른다(이 작업 줄을 함께 쓰는 단추가 막힘·진행 글을 맞춘다)
 // redo: 결과가 이미 있을 때 top 단추 — has(detail)면 "다시 생성"이고 ask(단추)가 true일 때만 요청한다. only면 top은 그때만 보인다
 export function genFlow({
   st, citekey, noun, p, box, host, cost, noPdf, hasPdf, isMine, body, top = null, redo = null, resume = null, last,
-  jobText, percent = null, cancelTitle, onPost = null, onEnd,
+  jobText, percent = null, cancelTitle, onPost = null, onEnd, onJob = null,
 }) {
   // 번역·해설이 없을 때의 본문: 안내와 생성 단추. 상태에 따른 글·단추는 sync가 맞춘다
   function renderEmpty() {
@@ -88,6 +89,7 @@ export function genFlow({
     const j = st.job;
     if (jobsData) st.hold = Boolean(jobsData.hold);
     sync();
+    onJob?.(j);                                               // 같은 작업 줄을 쓰는 다른 단추(해설 탭 "핵심 표시 만들기")
     if (j) {
       view(`job:${j.id}:${j.status}:${j.cancel_requested ? 1 : 0}`, () => {
         box.classList.add("run");
@@ -152,7 +154,7 @@ export function genFlow({
         if (!(await refreshDetail())) st.job = was;             // 결과를 못 읽었으면 단추를 막은 채 다시
         else {
           const done = (data.jobs || []).find((j) => j.id === was.id);
-          st.lost = done?.status === "failed" && !done.run_id ? done.message : null;
+          st.lost = done?.status === "failed" && !done.run_id && done.op !== "keypoints" ? done.message : null;
           await onEnd(done);
         }
       } else if (st.job && st.job.status === "running") {
@@ -186,6 +188,7 @@ export function genFlow({
     }
     st.posting = false;
     sync();
+    onJob?.(st.job);                                          // 같은 줄을 쓰는 단추도 보내는 동안 막았던 것을 푼다
     if (focused) (st.job ? $(`${p}EmptyTitle`) : $(`${p}GenBody`))?.focus({ preventScroll: true });
   }
 
@@ -199,5 +202,6 @@ export function genFlow({
     }
   });
   sync();
-  return { renderEmpty, poll };
+  // track(작업): 다른 단추가 이 줄로 보낸 작업(POST 응답)을 따라간다(바로 뒤 조회가 실패해도 폴링이 이어진다)
+  return { renderEmpty, poll, busy: () => Boolean(st.job) || st.posting, track: (job) => { st.job = job; return poll(); } };
 }

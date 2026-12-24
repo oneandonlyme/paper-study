@@ -46,7 +46,7 @@ from werkzeug.serving import ThreadedWSGIServer
 
 import re
 
-from . import catalog, citekeys, kci, mindmap, notes, related
+from . import catalog, citekeys, kci, keypoints, mindmap, notes, related
 from . import lan as lanmod
 from .config import DEFAULT_PORT, HOST, default_settings, paper_os, places
 import threading
@@ -439,10 +439,13 @@ def create_app(settings, jobs=None, jobs_factory=None, lan=None, assistant=None,
             abort(404, "해설 run이 없습니다.")
         if not run.get("note"):
             abort(404, "이 run에는 해설 노트가 없습니다(점검 불통과·실패·실행 중).")
-        text = Path(run["note"]).read_text(encoding="utf-8")
-        data = notes.render_note(text)
+        raw = Path(run["note"]).read_bytes()                  # 핵심 표시는 이 바이트의 sha256과 맞을 때만 쓴다
+        text = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")   # 예전 read_text와 같은 글(줄바꿈 변환)
+        marks, want, view = keypoints.for_note(settings, run, raw, text)
+        data = notes.render_note(text, keys=marks, want=want)
         pdf = catalog.note_pdf_path(settings, run)
-        return jsonify(data | {"run": {k: run.get(k) for k in ("run_id", "citekey", "status", "check", "created",
+        return jsonify(data | {"keypoints": keypoints.summary(view, data.pop("units"), data["pages"]),
+                               "run": {k: run.get(k) for k in ("run_id", "citekey", "status", "check", "created",
                                                                  "model", "source")},
                                "pdf_url": f"/api/pdf?run={run_id}" if pdf else None})
 
@@ -479,8 +482,10 @@ def create_app(settings, jobs=None, jobs_factory=None, lan=None, assistant=None,
         op = body.get("op") or "explain"
         if op == "translate":
             return jsonify(jm.submit_translate(body.get("citekey"))), 201
+        if op == "keypoints":
+            return jsonify(jm.submit_keypoints(body.get("run_id"))), 201
         if op != "explain":
-            raise JobError("작업 종류(op)는 explain·translate만 받습니다.")
+            raise JobError("작업 종류(op)는 explain·translate·keypoints만 받습니다.")
         return jsonify(jm.submit_citekey(body.get("citekey"))), 201
 
     @app.post("/api/runs/<run_id>/resume")

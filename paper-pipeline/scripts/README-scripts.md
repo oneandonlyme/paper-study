@@ -4,7 +4,7 @@
 
 | 스크립트 | 하는 일 |
 |---|---|
-| `paper_run.py` | 공통 실행기(`./paper-run`). read·verify·explain·translate·export·mindmap·register·citekey·ask·ideas·reading·tutor·resume·status·doctor. 규칙은 맨 위 docstring |
+| `paper_run.py` | 공통 실행기(`./paper-run`). read·verify·explain·keypoints·translate·export·mindmap·register·citekey·ask·ideas·reading·tutor·resume·status·doctor. 규칙은 맨 위 docstring |
 | `doctor.py` | 환경 점검(`./paper-run doctor`, 모델 호출 없음): CLI 위치·판·로그인·실행기가 쓰는 옵션, 설정 판·위치, 선택 기능, `.env` 키 이름 |
 | `common.py` | 공용: 위치(`config/paper_paths.py`에서), 문자열 정규화, 노트 frontmatter, `paper_pdf`(citekey → PDF, 한글 정규화 차이 허용) |
 | `extract_pdf.py` | PDF → `<기록 폴더>/<citekey>/pages.txt`·`meta.json`(쪽 라벨·인쇄 쪽·추출 경고) |

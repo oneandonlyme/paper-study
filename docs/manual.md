@@ -4,7 +4,7 @@
 
 논문 PDF를 올리면 **자기 컴퓨터에서** 자기 Claude 계정으로 한국어 해설·번역·조교·튜터·아이디어를 만들고, 원문 쪽과 나란히 보는 프로그램이다. 웹 화면은 이 컴퓨터(127.0.0.1)에서만 열린다.
 
-> **확인 범위**: macOS(Apple 칩, macOS 27, Python 3.14.3)에서 설치·실행을 확인했다. Linux(glibc 2.28 이상의 x86_64·aarch64)는 GitHub Actions 자동 시험(가짜 AI)으로 확인한다. 실제 Claude·Codex 호출과 설치 파일 실행은 각자 컴퓨터에서 처음 확인된다.
+> **확인 범위**: macOS(Apple 칩, macOS 27, Python 3.14.3)에서 설치·실행을 확인했다. Linux는 GitHub Actions 자동 시험(`ubuntu-latest`, x86_64, 가짜 AI)으로 확인한다. 설치 프로그램은 glibc 2.28 이상의 aarch64도 받지만 그 조합은 자동 시험에 들어 있지 않다. 실제 Claude·Codex 호출과 설치 파일 실행은 각자 컴퓨터에서 처음 확인된다.
 >
 > **도움말**: 막히면 [자주 나는 문제](#자주-나는-문제)를 본다. 보안 결함 신고는 [SECURITY.md](../SECURITY.md).
 
@@ -13,14 +13,17 @@
 | 무엇 | 필요한 것 |
 |---|---|
 | 컴퓨터 | macOS(Apple 칩) 또는 Linux(glibc 2.28 이상의 x86_64·aarch64. Ubuntu 20.04·Debian 10 이상 등). 빈 공간 1GB 이상(받는 부품은 macOS에서 136MB였다. Python·Claude Code와 논문은 따로). PDF 부품(PyMuPDF)의 고정판이 Mac에서는 Apple 칩용만 있어 Apple 칩 Mac이 필요하다 |
-| Python | 3.14 (64비트). https://www.python.org/downloads/ . Debian·Ubuntu는 `python3.14-venv` 패키지도 필요하다 |
-| Claude Code | 필수. https://code.claude.com/docs/en/setup 대로 설치하고 터미널에서 `claude`를 한 번 실행해 로그인한다. Claude 유료 계정(Pro·Max·Ultra·Team·Enterprise) 또는 Console API 키가 필요하다(공식 문서, 2026.12.01. 확인) |
+| Python | 3.14 (64비트). macOS는 [Python 3.14 최신판 페이지](https://www.python.org/downloads/latest/python3.14/) 아래쪽 Files의 "Download macOS installer"를 받는다(python.org 첫 화면의 큰 단추는 다른 판이다. 2026.12.25. 확인). 설치 뒤 새 터미널에서 `python3.14 --version`. Debian·Ubuntu는 `python3.14-venv` 패키지도 필요하다 |
+| Claude Code | 필수. [설치 안내](https://code.claude.com/docs/ko/setup)(영어 https://code.claude.com/docs/en/setup)대로 설치하고(macOS·Linux: `curl -fsSL https://claude.ai/install.sh \| bash`), 새 터미널에서 `claude --version`을 본 뒤 `claude`를 한 번 실행해 브라우저에서 로그인한다. 이 로그인은 claude.ai 웹 로그인과 따로 한다. 로그인이 끝나면 Control+C를 두 번 눌러 Claude를 끝내고, 줄 끝에 `%`가 보이면 다음으로 간다. Claude 유료 계정(Pro·Max·Ultra·Team·Enterprise) 또는 Console API 키가 필요하다(공식 문서, 2026.12.25. 확인) |
 | Codex | 선택. 독해 노트의 독립 검증, 튜터 표본 검증, Codex 조교에만 쓴다. https://learn.chatgpt.com/docs/codex/cli |
 
 ## 받기
 
+- **터미널 열기(macOS)**: Command(⌘)+Space → "터미널" 입력 → Enter. 이 설명서의 명령은 터미널에 한 줄씩 붙여 넣고 Enter로 실행한다. 처음이면 [터미널 가이드](https://code.claude.com/docs/ko/terminal-guide)를 본다.
 - GitHub 저장소 페이지에서 받는다: **Releases**의 최신 zip, 또는 **Code → Download ZIP**. `git clone`으로 받아도 된다. 로그인이나 초대는 필요 없다.
-- **zip**: 받은 zip을 공백·한글이 들어도 되는 폴더에 푼다(예: `~/Documents/논문 공부/paper-study`). macOS에서는 Finder에서 두 번 눌러 푼다(터미널 `unzip`은 한글 이름 파일에서 멈추는 것을 확인했다).
+- **zip**: 받은 zip을 공백·한글이 들어도 되는 폴더에 푼다(예: `~/Documents/paper-study`). macOS에서는 Finder에서 두 번 눌러 푼다(터미널 `unzip`은 한글 이름 파일에서 멈추는 것을 확인했다).
+- **푼 폴더로 들어가기**: 터미널에 `cd `(cd와 빈칸 하나)를 치고, Finder에서 푼 폴더를 터미널 창으로 끌어다 놓은 뒤 Enter. `ls`를 쳐서 `install.sh`·`run.sh`·`paper-run`이 보이면 맞는 폴더다. 다음 절의 명령은 모두 이 폴더에서 실행한다.
+- **git**: `git clone https://github.com/oneandonlyme/paper-study.git` → `cd paper-study`. macOS에서 git을 처음 치면 Apple 개발자 도구 설치 창이 뜰 수 있다. 설치한 뒤 같은 명령을 다시 친다.
 
 ## 계정과 약관
 
@@ -37,7 +40,8 @@
 | 점검 | `./paper-run doctor`(설치 끝에 한 번 나온다) |
 | 켜기 | `./run.sh` (브라우저까지 열려면 `./run.sh --open`) |
 | 주소 | http://127.0.0.1:8765/ |
-| 끄기 | 터미널에서 Ctrl-C |
+| 끄기 | 켜 둔 터미널 창에서 Ctrl-C(Control+C) |
+| 다시 켜기 | 터미널을 열고 설치 폴더로 들어가(`cd `+폴더 끌어다 놓기) `./run.sh --open`. 설치는 다시 하지 않는다 |
 | 실행기 | `./paper-run …` |
 
 - `./paper-run doctor`는 모델을 부르지 않고 Claude Code·Codex의 위치·판·로그인·필요한 옵션, 설정 판과 쓰는 위치, 켜진 선택 기능을 보여 준다. 문제가 있으면 무엇을 고칠지 적는다.
@@ -53,7 +57,8 @@
 ## 첫 논문부터 순서대로
 
 1. **PDF 올리기와 해설**: 목록 화면의 "PDF 올리기"에서 파일을 고른다 → citekey(파일 별명)를 제안하면 확인하고 "올리고 생성". 몇 분 걸리고 "작업" 칸에 진행이 보인다. 또는 PDF를 `library/papers/<citekey>.pdf`로 넣고 목록에서 "해설 생성".
-2. **보기**: 목록에서 논문을 누르면 왼쪽 PDF, 오른쪽 해설이 나온다. `[사실-p.N]`을 누르면 PDF가 그 쪽으로 간다. `[사실-p.N]` = 원문에 있는 내용, `[해석]` = AI의 풀이, `[배경]` = 논문 밖 일반 지식. 통과한 해설·번역을 새로 만들려면 그 탭의 "해설 다시 생성"·"번역 다시 생성"(휴대폰은 ⋯ 안)을 누른다. 비용이 다시 들고, 먼저 만든 결과는 지우지 않는다.
+2. **보기**: 목록에서 논문을 누르면 왼쪽 PDF, 오른쪽 해설이 나온다. 노트 파일의 `[사실-p.N]` = 원문에 있는 내용, `[해석]` = AI의 풀이, `[배경]` = 논문 밖 일반 지식이다. 해설 탭에서는 사실 문장 끝에 작은 밑줄 `p.N`이 붙고(누르면 PDF가 그 쪽으로 간다. 한 문단에서 같은 쪽 문장이 이어지면 끝에 한 번만), 해석·배경 문장에는 문장마다 「AI 해석」·「배경」이 붙는다. 긴 문단은 화면에서만 나눠 보인다(노트 파일은 그대로). 통과한 해설·번역을 새로 만들려면 그 탭의 "해설 다시 생성"·"번역 다시 생성"(휴대폰은 ⋯ 안)을 누른다. 비용이 다시 들고, 먼저 만든 결과는 지우지 않는다.
+   - **핵심 표시**: 해설 탭 맨 위 「핵심 요약」(무슨 문제인가·무엇을 했나·결과는·주의할 점·내 연구에 쓸 것)과 본문의 노란 밑칠·굵은 글씨 문장은 AI가 노트의 문장 가운데 고른 것이다. AI는 문장 번호만 고르고 글은 노트 그대로 보인다(맞는 문장이 없는 칸은 보이지 않는다). 「핵심만 보기」를 누르면 핵심 문장이 있는 절의 그 문장만 남고(이 브라우저에 기억), 「전체 보기」로 돌아온다. 바꿔도 읽던 절에 머문다. 넓은 화면은 이 단추가 읽는 동안 본문 위에 붙어 있고, 휴대폰은 「Aa」(읽기 설정)의 「해설 보기」에서도 바꾼다. 목차로 접힌 절을 고르면 전체 보기로 돌아간다. 새 해설은 점검을 통과하면 핵심 표시를 자동으로 고르고(AI를 1회 부르고 답의 형식이 틀리면 1회 더 부르므로 비용이 든다. 실패해도 해설은 그대로), 그 전에 만든 해설은 상자 자리의 「핵심 표시 만들기」나 `./paper-run keypoints <run-id>`로 만든다. 같은 노트로 이미 만들었으면 AI를 부르지 않는다(다시 고르려면 `--remake`). 고른 문장이 정말 핵심인지는 AI의 판단이다.
 3. **번역**: "번역" 탭 → "번역 생성". 쪽 묶음마다 한 번씩 부르므로 긴 논문은 시간과 비용이 더 든다.
 4. **조교**: "조교" 탭에서 묻는다. 답에도 태그가 붙는다.
 5. **튜터**: "튜터" 탭 → "지도 만들기". 내가 먼저 설명하고 AI는 한 단계씩만 알려 준다.
@@ -113,7 +118,7 @@ Claude Code 안에서 `/paper-explain` 같은 스킬로 쓰려면 `./install.sh 
 - 파일이 깨졌으면(JSON 아님·형식 다름·64 KiB 초과·링크) 그 파일은 쓰지 않고 모든 줄을 기본값으로 부르며, 한 칸만 목록 밖이면 그 칸만 기본값이다. 어느 쪽이든 화면·터미널 표준 오류에 한 줄로 알리고 실행 기록(`state.json`의 `models.*.source`·`model_warnings`)과 독해 보고서(`report.md`)에 남는다. 화면은 깨진 파일을 덮어쓰지 않는다(고치거나 옮기면 다시 저장된다). 웹의 해설·번역 작업 줄, 아이디어·읽은 논문 결과, 튜터 화면에도 그 경고 문장이 보인다. 엔진 칸이 없는 이전 판(1판) 파일은 모든 줄을 기본 엔진으로 읽고, 화면에서 저장하면 2판으로 쓴다. 이전 판 프로그램은 2판 파일을 "형식이 다름"으로 보고 모든 줄을 기본값으로 부른다.
 - 웹의 해설·번역은 작업을 줄에 넣을 때 그 서버의 화면 값을 고정해, 고른 칸만 `--engine`·`--claude-*`·`--codex-*`·`--agy-*`로 넘긴다(실행 기록의 출처는 `page`). `data_dir`을 바꾼 시험 인스턴스도 그 폴더의 화면 값이 이렇게 적용된다. 다만 "기본값 따름" 칸은 넘기지 않으므로 paper_run이 실제 `<web_dir>/settings/models.json`의 그 칸을 읽는다.
 - 환경변수 `CLAUDE_CODE_EFFORT_LEVEL`을 두었으면 화면의 Claude 강도보다 먼저 쓰일 수 있다(`./paper-run doctor`와 화면이 알린다).
-- 상한(하루 호출 수·비용, 파일 크기, 시간)은 설정 파일로 올릴 수 없게 했다. 바꾸려면 `paper-workspace/app/config.py`의 `Settings`(조교 `ask_*`, 아이디어 `ideas_*`, 튜터 `tutor_*`)와 `paper-pipeline/scripts/paper_run.py`의 `TRANSLATE_LIMITS`·`ASK_LIMITS`·`TUTOR_OPS`(튜터 표본 검증을 Claude로 할 때의 1회 상한 `TUTOR_OPS["verify"]["budget_usd"]` = $1 포함)를 고치고 서버를 다시 켠다.
+- 상한(하루 호출 수·비용, 파일 크기, 시간)은 설정 파일로 올릴 수 없게 했다. 바꾸려면 `paper-workspace/app/config.py`의 `Settings`(조교 `ask_*`, 아이디어 `ideas_*`, 튜터 `tutor_*`)와 `paper-pipeline/scripts/paper_run.py`의 `TRANSLATE_LIMITS`·`ASK_LIMITS`·`TUTOR_OPS`(튜터 표본 검증을 Claude로 할 때의 1회 상한 `TUTOR_OPS["verify"]["budget_usd"]` = $1 포함)·`KEYPOINTS_BUDGET_USD`(핵심 표시를 Claude로 고를 때의 1회 상한 $0.5)·`KEYPOINTS_TIMEOUT`(핵심 표시 호출 1회 600초)를 고치고 서버를 다시 켠다.
 
 ### agy(Gemini) (선택, 기본 꺼짐)
 
@@ -183,18 +188,21 @@ notes_dir: ""      # 사람이 읽고 쓰는 사본. 비우면 <자료 폴더>/n
 | 증상 | 할 일 |
 |---|---|
 | 무엇이 문제인지 모르겠음 | `./paper-run doctor`(모델을 부르지 않는다)의 '문제' 줄을 본다 |
+| `no such file or directory: ./install.sh`(또는 `./run.sh`·`./paper-run`) | 터미널이 설치 폴더 밖에 있다. `cd `를 치고 폴더를 끌어다 놓은 뒤 Enter, `ls`로 `install.sh`가 보이는지 확인한다(위 "받기") |
+| `permission denied: ./install.sh`(또는 `./run.sh`·`./paper-run`) | 그 폴더에서 `chmod +x install.sh run.sh paper-run`을 실행한 뒤 다시 한다 |
+| `command not found: python3.14`·`command not found: claude` | 아직 설치하지 않았거나 설치 전에 연 터미널이다. 설치한 뒤 **새 터미널 창**에서 `python3.14 --version`·`claude --version`을 확인한다 |
+| `Python 3.14를 찾지 못했습니다`, `python3 --version`이 3.14가 아님(3.15 등) | 설치 프로그램은 `python3.14`를 먼저 찾으므로 다른 판이 함께 있어도 된다. 위 "준비물"의 3.14 페이지에서 3.14를 설치한다. 다른 곳에 있으면 `PYTHON=/경로/python3.14 ./install.sh` |
 | `설정 파일 …: …` | 나온 칸을 고친다(위 "자료의 자리"). 위치 칸은 이미 있는 폴더의 절대 경로여야 한다 |
 | `이 Linux에 맞는 PDF 부품(PyMuPDF)이 없습니다` | glibc 2.28 이상의 x86_64·aarch64 배포판에서 설치한다 |
-| `Python 3.14를 찾지 못했습니다` | Python 3.14를 설치한다. macOS에서 다른 곳에 있으면 `PYTHON=/경로/python3.14 ./install.sh` |
 | `부품을 받지 못했습니다` | 인터넷과 pypi.org 접속을 확인하고 다시 실행한다 |
 | `cli_missing` | Claude Code(또는 Codex)를 찾지 못함. 설치하고 **새 터미널**에서 `claude --version`을 확인한 뒤 다시 켠다. 다른 곳에 있으면 `settings.yaml`에 절대 경로를 적는다 |
-| `not_logged_in` | 터미널에서 `claude`(또는 `codex`)를 실행해 로그인한다 |
+| `not_logged_in` | 터미널에서 `claude`(또는 `codex`)를 실행해 로그인한다. Claude는 로그인이 끝나면 Control+C를 두 번 눌러 끝내고, 줄 끝에 `%`가 보이면 다음으로 간다 |
 | `model_unavailable` | 웹 화면 "AI 모델 설정"에서 그 줄을 다른 모델이나 "기본값 따름"으로 바꾸거나, 계정에서 쓸 수 있는 모델 이름으로 `settings.yaml`(조교는 `assistants.yaml`)을 바꾼다 |
 | `링크(바로 가기 폴더·정션)라 쓰지 않는다` | 나온 자리를 진짜 폴더·파일로 바꾸거나 새 폴더에 다시 설치한다 |
 | `.venv 폴더 안에 열어 볼 수 없는 폴더가 있어 … 확인하지 못했습니다`(`could not be checked`) | `.venv` 안 폴더의 권한이 바뀌었거나 백신이 막고 있다. 새 폴더에 다시 받거나 압축을 풀고 설치한다 |
 | `usage_limit` | 사용량 한도다. 풀린 뒤 다시 한다. 다른 모델로 자동으로 바꾸지 않는다 |
 | `check_failed` | 기계 점검에 두 번 걸렸다. 다시 만들면 통과할 수도 있다 |
-| 스캔본이라고 거절 | 글자가 없는 PDF는 다루지 못한다 |
+| 스캔본이라고 거절 | 쪽마다 글자가 평균 100자 미만인 PDF다. 글자 인식(OCR)을 거친 PDF로 바꿔 올린다 |
 | `포트 8765을(를) 열 수 없습니다` | 이미 켜 둔 창이 있는지 본다. 아니면 `--port 8766` |
 | 번역이 "실행 중"에서 멈춤(강제로 끈 뒤) | 화면에서는 이어 할 수 없다. `./paper-run resume <run-id>` 또는 새로 만든다 |
 
@@ -228,7 +236,7 @@ notes_dir: ""      # 사람이 읽고 쓰는 사본. 비우면 <자료 폴더>/n
 
 | 업무 | 쓰는 곳(화면·명령·스킬) | 웹 모듈 (`paper-workspace/app`) | 실행기 (`paper-pipeline/scripts`) | 지시문·설정 | 상태·결과가 쌓이는 곳 |
 |---|---|---|---|---|---|
-| 해설 | 목록의 "해설 생성", 해설 탭, `explain`·`export`, 스킬 `paper-explain` | `jobs.py` | `explain_check.py`·`explain_export.py` | `explain.md`, `research.md` | `<records_dir>/runs/`, `<results_dir>/runs/`, `<notes_dir>`의 해설 사본, `<records_dir>/exports/vault-export.jsonl` |
+| 해설 | 목록의 "해설 생성", 해설 탭, `explain`·`export`·`keypoints`, 스킬 `paper-explain` | `jobs.py`·`keypoints.py`·`notes.py` | `explain_check.py`·`explain_export.py`, 핵심 표시 번호 규칙 `config/paper_keypoints.py` | `explain.md`·`keypoints.md`, `research.md` | `<records_dir>/runs/`, `<results_dir>/runs/`, `<notes_dir>`의 해설 사본, `<records_dir>/exports/vault-export.jsonl`, 핵심 표시 `<records_dir>/keypoints/` |
 | 번역 | 번역 탭, `translate`·`resume` | `jobs.py` | `translate_segment.py`·`translate_check.py` | `translate.md`·`translate-glossary.md` | `<records_dir>/runs/`, `<results_dir>/runs/` |
 | 조교 | 조교 탭, `ask` | `assistant.py` | `ask_check.py` | `ask.md`, `assistants.yaml`, `research.md` | `<web_dir>/assistant/` |
 | 튜터 | 튜터 탭, `tutor`·`tutor-export` | `tutor.py` | `tutor_check.py`·`tutor_export.py` | `tutor.md` | `<web_dir>/tutor/`, `<notes_dir>`의 한 장 노트, `<records_dir>/exports/tutor-export.jsonl` |
